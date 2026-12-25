@@ -1,0 +1,320 @@
+# handyid for Python
+
+**Short, unambiguous, human-friendly IDs that people can read, write, copy, and re-enter
+with fewer mistakes.**
+
+`handyid` generates deterministic, reversible short identifiers designed for people who
+still write IDs by hand — IoT device labels, farm records, takeaway order tickets,
+clothing labels, outdoor delivery and inspection slips, or maintenance logs. A code
+starts at four characters (by default), avoids look-alike glyphs, and maps back to its
+original slot without a database.
+
+This Python package wraps the **Go-compiled native `handyid` core** with a standard
+library `ctypes` binding:
+
+- **Go-compiled performance** — encoding and decoding run in compiled Go (~microseconds
+  per call); no pure-Python arithmetic loop, no Python reimplementation drift.
+- **No Go toolchain needed** — release wheels bundle the platform native library
+  (Linux/macOS/Windows); `pip install handyid` and go.
+- **Zero runtime dependencies** — Python standard library only (`ctypes`).
+- **Cross-language format compatibility** — verified against the same frozen golden
+  vectors as the Go, JS/TS, Java, C#, C/C++, CLI and WASI implementations.
+
+## Why is it fast? (Go-compiled core)
+
+The identifier arithmetic is **not** implemented in Python. The core is written in Go
+and compiled into a native shared library (`libhandyid.so` / `libhandyid.dylib` /
+`handyid.dll`) which ships inside each wheel. Python calls it through `ctypes`:
+
+- the Feistel rounds, SHA-256-derived alphabet shuffle, validation and inverse all run
+  as compiled machine code, avoiding Python interpreter loops and allocations;
+- the Go benchmark suite measures the core encode/decode in tens of nanoseconds per
+  operation; the `ctypes` boundary adds only a small constant overhead;
+- the same Go implementation and golden vectors are shared with the Go, JS/TS, Java,
+  C#, C/C++, CLI and WASI versions, so behavior and performance stay consistent.
+
+You do not need a Go toolchain installed to use the Python package — only the prebuilt
+native library bundled in the wheel.
+
+## Supported versions
+
+- **Python 3.8+** (2022-era through current Python 3.x)
+- Prebuilt wheels for Linux amd64/arm64, macOS arm64/x86_64, Windows amd64
+- The release supports major runtimes from the four years before each release date;
+  for older Python versions build/adapt from source: https://github.com/FachengG/handyid
+
+## Install
+
+```bash
+pip install handyid
+```
+
+## Quick start
+
+```python
+from handyid import HandyID, encode, decode, validate, valid, total_slots
+
+code = encode("42", 1)                    # "y4PR"
+slot = decode("42", code)                 # 1
+
+validator = HandyID("42")
+normalized, slot = validator.validate("  y4PR\n", trim=True)
+print(normalized, slot)                   # y4PR 1
+print(validator.valid("Hae3"))            # True
+print(validator.alphabet())               # n7RehD3arPTFt54fyHjJ
+print(total_slots())                      # 4311578947360000
+```
+
+## Features
+
+- **Human-error-first design** — the default 20-character alphabet
+  `3457DFHJPRTaefhjnrty` excludes look-alike glyphs and confusing case pairs
+  (`0/O/o`, `1/I/i/L/l`, `2/Z/z`, `6/G/b`, `8/B`, `9/g`, `S/s`, `U/u`, `V/v`, `K/k`).
+- **Deterministic & reversible** — the same seed and slot always map to the same code,
+  and decoding recovers the slot exactly (deterministic 4-round Feistel permutation; no
+  runtime randomness, salt or collision retry).
+- **Collision-free within every width segment** — mathematical bijection; codes grow
+  from 4 to 12 characters (default) as each segment fills.
+- **Customizable defaults** — pass your own alphabet (`alphabet=`) and length bounds
+  (`min_length=`, `max_length=`, 1..32, int64-safe). Capacity is always recomputed from
+  the configuration.
+- **Manual-entry check** — invalid input raises `InvalidCodeError` whose message
+  includes the offending character/position, the allowed alphabet and the length range,
+  helping users spot a misread character.
+- **Stateless, thread-safe API** — immutable `HandyID` objects; the C bridge holds no
+  per-call state.
+
+## API summary
+
+<table align="center">
+  <thead>
+    <tr>
+      <th align="center">Member</th>
+      <th align="center">Behavior</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="center"><code>HandyID(seed, alphabet=None, min_length=None, max_length=None)</code></td>
+      <td align="center">Seed-bound generator/validator. Empty/<code>None</code> alphabet selects the default; <code>None</code>/0 lengths select defaults 4..12. Raises <code>InvalidSeedError</code>, <code>InvalidAlphabetError</code> or <code>InvalidLengthError</code>.</td>
+    </tr>
+    <tr>
+      <td align="center"><code>.encode(slot) -&gt; str</code></td>
+      <td align="center">1-based slot → stable code. Raises <code>ExhaustedError</code> when out of range.</td>
+    </tr>
+    <tr>
+      <td align="center"><code>.decode(code) -&gt; int</code></td>
+      <td align="center">Exact code → 1-based slot (no trimming). Raises <code>InvalidCodeError</code>.</td>
+    </tr>
+    <tr>
+      <td align="center"><code>.validate(value, *, trim=False) -&gt; ValidationResult</code></td>
+      <td align="center">Validate and reverse; with <code>trim=True</code> surrounding whitespace is removed first (case preserved). Returns <code>ValidationResult(code, slot)</code>.</td>
+    </tr>
+    <tr>
+      <td align="center"><code>.valid(value, *, trim=False) -&gt; bool</code></td>
+      <td align="center">Boolean form of <code>validate</code>.</td>
+    </tr>
+    <tr>
+      <td align="center"><code>.alphabet() -&gt; str</code></td>
+      <td align="center">Seed-shuffled alphabet for this configuration.</td>
+    </tr>
+    <tr>
+      <td align="center"><code>.configured_alphabet</code>, <code>.min_length</code>, <code>.max_length</code></td>
+      <td align="center">Effective configuration metadata.</td>
+    </tr>
+    <tr>
+      <td align="center"><code>encode(seed, slot, *, alphabet=None, min_length=None, max_length=None)</code></td>
+      <td align="center">One-shot encode.</td>
+    </tr>
+    <tr>
+      <td align="center"><code>decode(seed, code, *, alphabet=None, min_length=None, max_length=None)</code></td>
+      <td align="center">One-shot reverse lookup.</td>
+    </tr>
+    <tr>
+      <td align="center"><code>validate(seed, value, *, trim=False, alphabet=None, min_length=None, max_length=None)</code></td>
+      <td align="center">One-shot validation/reverse lookup.</td>
+    </tr>
+    <tr>
+      <td align="center"><code>valid(seed, value, *, trim=False, ...)</code></td>
+      <td align="center">One-shot boolean validation.</td>
+    </tr>
+    <tr>
+      <td align="center"><code>total_slots(alphabet=None, min_length=None, max_length=None) -&gt; int</code></td>
+      <td align="center">Compute slot capacity for a configuration without constructing an object.</td>
+    </tr>
+    <tr>
+      <td align="center"><code>normalize(value) -&gt; str</code></td>
+      <td align="center">Trim surrounding Unicode whitespace only; case preserved.</td>
+    </tr>
+    <tr>
+      <td align="center"><code>validate_seed(seed) -&gt; bool</code></td>
+      <td align="center">Whether a seed has a non-whitespace character.</td>
+    </tr>
+  </tbody>
+</table>
+
+Exported constants: `FORMAT_VERSION`, `MIN_LENGTH`, `MAX_LENGTH`, `TOTAL_SLOTS`,
+`BASE_ALPHABET`.
+
+Errors (all subclass `HandyIDError` with `.code`): `LibraryError`,
+`InvalidSeedError`, `InvalidAlphabetError`, `InvalidLengthError`, `ExhaustedError`,
+`InvalidCodeError`.
+
+## Default format and constants
+
+```python
+from handyid import (
+    BASE_ALPHABET,
+    FORMAT_VERSION,
+    MIN_LENGTH,
+    MAX_LENGTH,
+    TOTAL_SLOTS,
+    HandyID,
+    total_slots,
+)
+
+print(BASE_ALPHABET)   # 3457DFHJPRTaefhjnrty
+print(FORMAT_VERSION)  # 1
+print(MIN_LENGTH)      # 4
+print(MAX_LENGTH)      # 12
+print(TOTAL_SLOTS)     # 4311578947360000
+print(total_slots())   # 4311578947360000
+
+g = HandyID("42")
+print(g.alphabet())          # n7RehD3arPTFt54fyHjJ (seed-shuffled default)
+print(g.encode(1))           # y4PR
+print(g.encode(42))          # JaD3
+print(g.encode(160000))      # fDjP      (last 4-character slot)
+print(g.encode(160001))      # y4hPR     (first 5-character slot)
+print(g.encode(TOTAL_SLOTS)) # TtaTfDy5eejP (last 12-character slot)
+```
+
+## Custom alphabets and length bounds
+
+The default alphabet and 4..12 length bounds are defaults, not hard limits. Capacity is
+always computed from the configured alphabet and length bounds.
+
+### Custom alphabets
+
+```python
+from handyid import HandyID, total_slots
+
+# Hexadecimal alphabet
+hex_id = HandyID("42", alphabet="0123456789ABCDEF")
+print(hex_id.alphabet())       # 46213DCBA87590EF
+print(hex_id.encode(1))        # 6E3C
+print(hex_id.encode(42))       # 3137
+print(hex_id.decode("3137"))   # 42
+print(hex_id.encode(300239975153664))  # C52F865344E6 (last 12-char slot)
+print(total_slots("0123456789ABCDEF")) # 300239975153664
+
+# Binary alphabet
+binary = HandyID("42", alphabet="01")
+print(binary.alphabet())        # 01
+print(binary.encode(42))        # 11111
+print(binary.encode(8176))      # 010001100001 (last 12-char slot)
+print(binary.decode("11111"))   # 42
+print(total_slots("01"))        # 8176
+
+# Uppercase alphabet without look-alike glyphs (24 characters)
+upper = HandyID("42", alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ")
+print(upper.alphabet())         # TPDLJERYSCZVUNKFQWMBAGXH
+print(upper.encode(42))         # NVQZ
+print(upper.decode("NVQZ"))     # 42
+print(total_slots("ABCDEFGHJKLMNPQRSTUVWXYZ"))  # 38108188628914176
+
+# Digits alphabet (capacity is computed from base 10)
+digits = HandyID("42", alphabet="0123456789")
+print(digits.encode(42))        # 2830
+print(total_slots("0123456789")) # 1111111110000
+```
+
+### Custom length bounds
+
+`min_length` and `max_length` default to 4 and 12. Zero or `None` selects the default;
+custom bounds must satisfy `1 <= min_length <= max_length <= 32` and keep capacity and
+round arithmetic inside int64.
+
+```python
+from handyid import (
+    ExhaustedError,
+    HandyID,
+    InvalidAlphabetError,
+    InvalidCodeError,
+    InvalidLengthError,
+    total_slots,
+)
+
+short = HandyID("42", min_length=2, max_length=4)
+print(short.min_length, short.max_length)  # 2 4
+print(short.encode(1))      # 4R
+print(short.encode(42))     # 54
+print(short.encode(400))    # DP   (last 2-character slot)
+print(short.encode(401))    # 43R  (first 3-character slot)
+print(short.encode(168400)) # fDjP (last 4-character slot)
+print(total_slots(min_length=2, max_length=4))  # 168400
+print(short.validate("  4R ", trim=True))        # ValidationResult(code='4R', slot=1)
+try:
+    short.encode(168401)
+except ExhaustedError:
+    print("exhausted")      # prints exhausted
+
+# Default bounds reject the short code and explain the allowed range
+try:
+    HandyID("42").decode("4R")
+except InvalidCodeError as error:
+    print("4..12" in str(error))  # True
+
+# Combine custom alphabet and custom length bounds
+hex_short = HandyID("42", alphabet="0123456789ABCDEF", min_length=2, max_length=4)
+print(hex_short.encode(1))     # EC
+print(hex_short.encode(42))    # DC
+print(hex_short.encode(256))   # 66   (last 2-character slot)
+print(hex_short.encode(257))   # EBC  (first 3-character slot)
+print(hex_short.encode(69888)) # 86E6 (last 4-character slot)
+print(total_slots("0123456789ABCDEF", min_length=2, max_length=4))  # 69888
+
+# Binary alphabet with a short range
+binary_short = HandyID("42", alphabet="01", min_length=2, max_length=4)
+print(binary_short.encode(1))   # 00
+print(binary_short.encode(4))   # 11
+print(binary_short.encode(28))  # 0101 (last slot)
+print(total_slots("01", 2, 4))  # 28
+
+# Very short one-character minimum with a bounded maximum
+hex_wide = HandyID("42", alphabet="0123456789ABCDEF", min_length=1, max_length=6)
+print(hex_wide.encode(1))       # D
+print(hex_wide.encode(42))      # DB
+print(hex_wide.encode(17895696)) # F864E6 (last 6-character slot)
+print(total_slots("0123456789ABCDEF", 1, 6))  # 17895696
+
+# Invalid configuration examples
+try:
+    HandyID("42", min_length=5, max_length=3)
+except InvalidLengthError:
+    print("invalid bounds")     # prints invalid bounds
+try:
+    HandyID("42", min_length=4, max_length=15)  # round arithmetic overflow
+except InvalidLengthError:
+    print("too long")           # prints too long
+try:
+    HandyID("42", alphabet="aab")  # duplicate character
+except InvalidAlphabetError:
+    print("invalid alphabet")   # prints invalid alphabet
+```
+
+The seed, alphabet and length bounds are part of the deployed format; persist them with
+stored identifiers. **A wrong seed is not detected** — a valid code from another seed
+decodes to a different slot rather than raising — so route codes by component context
+and keep seeds stable.
+
+## Links
+
+- Repository and full docs: https://github.com/FachengG/handyid
+- Format design and guarantees: https://github.com/FachengG/handyid/blob/main/DESIGN.md
+- Cross-language bindings guide: https://github.com/FachengG/handyid/blob/main/bindings/README.md
+- Issues: https://github.com/FachengG/handyid/issues
+
+## License
+
+MIT License. Copyright (c) 2026 Facheng Guo.

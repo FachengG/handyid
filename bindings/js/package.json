@@ -1,0 +1,25 @@
+{
+  "name": "handyid",
+  "version": "1.0.0",
+  "description": "Deterministic, reversible, handwriting-friendly short IDs (JavaScript/TypeScript over WebAssembly).",
+  "type": "module",
+  "main": "./handyid.mjs",
+  "module": "./handyid.mjs",
+  "types": "./handyid.d.ts",
+  "exports": {
+    ".": {
+      "types": "./handyid.d.ts",
+      "import": "./handyid.mjs",
+      "default": "./handyid.mjs"
+    }
+  },
+  "files": [
+    "handyid.mjs",
+    "handyid.d.ts",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "sideEffects": false
+}

@@ -1,0 +1,331 @@
+# handyid
+
+**Short, unambiguous, human-friendly IDs for JavaScript and TypeScript — powered by a
+Go-compiled WebAssembly core.**
+
+```bash
+npm install handyid
+```
+
+`handyid` generates deterministic, reversible short identifiers that people can read,
+write, copy, dictate, and re-enter with fewer mistakes. It is built for real-world
+handwritten flows — device labels, farm records, takeaway tickets, clothing labels,
+delivery and inspection slips, maintenance logs — where long UUIDs and look-alike
+characters cause human errors.
+
+The core is written in Go and compiled to WebAssembly, so this package gives you the
+same fast, collision-free implementation as the Go library, with **no Go toolchain
+required**, **no runtime dependencies**, and **TypeScript types included**.
+
+- **Fast Go-compiled core** — a deterministic 4-round Feistel permutation over a
+  look-alike-free alphabet; no hashing, salt, collision retry, or runtime randomness.
+- **Exact reversal** — `decode` recovers the original 1-based slot without a database.
+- **Human-error-safe defaults** — default alphabet `3457DFHJPRTaefhjnrty` excludes
+  confusing glyphs and case pairs (`0/O/o`, `1/I/i/L/l`, `2/Z/z`, `6/G/b`, `8/B`, `9/g`,
+  `S/s`, `U/u`, `V/v`, `K/k`).
+- **Customizable** — pass your own alphabet and length bounds (`1..32`, int64-safe).
+- **Cross-language compatible** — verified against the same frozen golden vectors as
+  Go, Python, Java, C#, C/C++, CLI, and WASI.
+- **Safe for manual entry** — invalid codes throw an error naming the allowed alphabet
+  and length range so users can spot a misread character.
+
+## Why is it fast? (Go-compiled WebAssembly)
+
+The identifier arithmetic is **not** implemented in JavaScript. The core is written in
+Go and compiled to WebAssembly (`handyid-js.wasm`), bundled in this package:
+
+- the Feistel permutation, SHA-256-derived alphabet shuffle, validation and inverse run
+  as compiled WebAssembly code — far faster than pure-JS string/loop implementations and
+  free of JS engine JIT warm-up surprises;
+- the same Go implementation and golden vectors are shared with the Go, Python, Java,
+  C#, C/C++, CLI and WASI versions, so behavior and performance stay consistent;
+- slots cross the JS boundary as decimal strings and are returned as `BigInt`, so 64-bit
+  slots stay exact while the hot path remains a single WASM call;
+- no Go toolchain or npm dependency is required at runtime — the compiled WASM and
+  `wasm_exec.js` runtime are included in the package.
+
+## Requirements
+
+- Node.js **18+** (ESM) or a modern browser with WebAssembly
+- TypeScript 4.7+ (NodeNext module resolution) if you use TypeScript
+
+Each release supports major runtimes from the four years before its release date; for
+older runtimes, build or adapt from source: https://github.com/FachengG/handyid.
+
+## Quick start
+
+```js
+import { loadHandyID, HandyIDError } from "handyid";
+
+const handyid = await loadHandyID();
+
+const code = handyid.encode("42", 1); // "y4PR"
+const slot = handyid.decode("42", code); // 1n (BigInt)
+const checked = handyid.validate("42", "  y4PR\n", { trim: true });
+// { code: "y4PR", slot: 1n, valid: true }
+
+console.log(handyid.valid("42", "Hae3")); // true
+console.log(handyid.alphabet("42")); // "n7RehD3arPTFt54fyHjJ"
+console.log(handyid.normalize(" 57DF\n")); // "57DF"
+console.log(handyid.totalSlots()); // 4311578947360000n
+```
+
+### TypeScript
+
+```ts
+import { loadHandyID, HandyIDError, type HandyID } from "handyid";
+
+const handyid: HandyID = await loadHandyID();
+const code: string = handyid.encode("42", 42); // "JaD3"
+const slot: bigint = handyid.decode("42", code); // 42n
+```
+
+### Browser
+
+The npm package bundles `handyid-js.wasm` and `wasm_exec.js` next to the ESM module, and
+`loadHandyID()` finds them automatically when they are served from the same directory as
+`handyid.mjs`. You can also point at custom URLs:
+
+```js
+const handyid = await loadHandyID({
+  wasmURL: "/wasm/handyid-js.wasm",
+  wasmExecURL: "/wasm/wasm_exec.js",
+});
+```
+
+Only one initialized WASM instance is cached per ES module instance.
+
+## API
+
+`loadHandyID(options?)` loads and initializes the module, then returns a frozen,
+synchronous API.
+
+### `handyid.encode(seed, slot, alphabet?, options?)`
+
+Encode a 1-based slot to a code.
+
+- `slot`: `bigint`, safe integer `number`, or decimal string. Number slots above
+  `Number.MAX_SAFE_INTEGER` throw `RangeError`; use `bigint` or a decimal string for
+  exact 64-bit slots.
+- `alphabet?: string`: optional custom alphabet (omit / `""` / `undefined` for default).
+- `options?: { minLength?: number; maxLength?: number }`: optional custom length bounds
+  (omit or `0` for defaults 4 and 12).
+
+### `handyid.decode(seed, code, alphabet?, options?)`
+
+Reverse a code to its 1-based slot as a `bigint`. Does not trim whitespace.
+
+### `handyid.validate(seed, input, options?)`
+
+Validate and reverse input. Returns `{ code, slot: bigint, valid: true }`.
+
+Options: `{ trim?: boolean; alphabet?: string; minLength?: number; maxLength?: number }`.
+With `trim: true`, surrounding whitespace is removed first (case is preserved).
+
+### `handyid.valid(seed, input, options?)`
+
+Boolean form of `validate`. Returns `false` for `invalid_code`; other configuration
+errors still throw.
+
+### `handyid.alphabet(seed, alphabet?, options?)`
+
+Returns the seed-shuffled alphabet for the configured alphabet and length bounds.
+
+### `handyid.totalSlots(alphabet?, options?)`
+
+Computes the number of addressable 1-based slots for a configuration without creating
+a generator.
+
+### `handyid.normalize(input)`
+
+Trims surrounding Unicode whitespace only; case is preserved; does not validate.
+
+### Constants
+
+`handyid.constants` exposes the default format metadata:
+
+```js
+{
+  formatVersion: 1,
+  minLength: 4,
+  maxLength: 12,
+  totalSlots: 4311578947360000n,
+  baseAlphabet: "3457DFHJPRTaefhjnrty"
+}
+```
+
+## Default format and constants
+
+```js
+const handyid = await loadHandyID();
+
+console.log(handyid.constants);
+// {
+//   formatVersion: 1,
+//   minLength: 4,
+//   maxLength: 12,
+//   totalSlots: 4311578947360000n,
+//   baseAlphabet: "3457DFHJPRTaefhjnrty"
+// }
+
+console.log(handyid.alphabet("42"));      // "n7RehD3arPTFt54fyHjJ" (shuffled default)
+console.log(handyid.encode("42", 1));     // "y4PR"
+console.log(handyid.encode("42", 42));    // "JaD3"
+console.log(handyid.encode("42", 160000)); // "fDjP"     (last 4-character slot)
+console.log(handyid.encode("42", 160001)); // "y4hPR"    (first 5-character slot)
+console.log(handyid.encode("42", 4311578947360000n)); // "TtaTfDy5eejP" (last slot)
+```
+
+## Custom alphabets and length bounds
+
+The alphabet and 4–12 length bounds are defaults, not hard limits. Capacity is always
+computed from the configured alphabet and length bounds.
+
+### Custom alphabets
+
+```js
+// Hexadecimal alphabet
+const hex = "0123456789ABCDEF";
+console.log(handyid.alphabet("42", hex));       // "46213DCBA87590EF"
+console.log(handyid.encode("42", 1, hex));      // "6E3C"
+console.log(handyid.encode("42", 42, hex));     // "3137"
+console.log(handyid.decode("42", "3137", hex)); // 42n
+console.log(handyid.encode("42", 300239975153664n, hex)); // "C52F865344E6" (last slot)
+console.log(handyid.totalSlots(hex));           // 300239975153664n
+
+// Binary alphabet
+console.log(handyid.encode("42", 42, "01"));    // "11111"
+console.log(handyid.encode("42", 8176n, "01")); // "010001100001" (last slot)
+console.log(handyid.decode("42", "11111", "01")); // 42n
+console.log(handyid.totalSlots("01"));          // 8176n
+
+// Uppercase alphabet without look-alike glyphs (24 characters)
+const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+console.log(handyid.alphabet("42", upper));     // "TPDLJERYSCZVUNKFQWMBAGXH"
+console.log(handyid.encode("42", 42, upper));   // "NVQZ"
+console.log(handyid.totalSlots(upper));         // 38108188628914176n
+
+// Digits alphabet (base 10)
+console.log(handyid.encode("42", 42, "0123456789")); // "2830"
+console.log(handyid.totalSlots("0123456789"));       // 1111111110000n
+```
+
+### Custom length bounds
+
+`minLength` and `maxLength` default to 4 and 12. Omit them or pass `0` for the default;
+custom bounds must satisfy `1 <= minLength <= maxLength <= 32` and keep capacity and
+round arithmetic inside int64.
+
+```js
+// Default alphabet with 2..4 character codes
+const opts = { minLength: 2, maxLength: 4 };
+console.log(handyid.encode("42", 1, undefined, opts));   // "4R"
+console.log(handyid.encode("42", 42, undefined, opts));  // "54"
+console.log(handyid.encode("42", 400, undefined, opts)); // "DP"   (last 2-char)
+console.log(handyid.encode("42", 401, undefined, opts)); // "43R"  (first 3-char)
+console.log(handyid.encode("42", 168400, undefined, opts)); // "fDjP" (last slot)
+console.log(handyid.totalSlots(undefined, opts));       // 168400n
+console.log(handyid.validate("42", "  4R ", { ...opts, trim: true }));
+// { code: "4R", slot: 1n, valid: true }
+
+// Default bounds reject the short code and explain the allowed range
+try {
+  handyid.decode("42", "4R");
+} catch (error) {
+  console.log(error instanceof HandyIDError && error.code === "invalid_code"); // true
+  console.log(error.message.includes("4..12")); // true
+}
+
+// Combine custom alphabet + custom length bounds
+const hexOpts = { minLength: 2, maxLength: 4 };
+console.log(handyid.encode("42", 1, hex, hexOpts));    // "EC"
+console.log(handyid.encode("42", 42, hex, hexOpts));   // "DC"
+console.log(handyid.encode("42", 256, hex, hexOpts));  // "66"   (last 2-char)
+console.log(handyid.encode("42", 257, hex, hexOpts));  // "EBC"  (first 3-char)
+console.log(handyid.encode("42", 69888, hex, hexOpts)); // "86E6" (last slot)
+console.log(handyid.totalSlots(hex, hexOpts));         // 69888n
+
+// Binary alphabet with a short range
+const binOpts = { minLength: 2, maxLength: 4 };
+console.log(handyid.encode("42", 1, "01", binOpts));  // "00"
+console.log(handyid.encode("42", 4, "01", binOpts));  // "11"
+console.log(handyid.encode("42", 28, "01", binOpts)); // "0101" (last slot)
+console.log(handyid.totalSlots("01", binOpts));       // 28n
+
+// One-character minimum with a bounded maximum
+const wideOpts = { minLength: 1, maxLength: 6 };
+console.log(handyid.encode("42", 1, hex, wideOpts));      // "D"
+console.log(handyid.encode("42", 42, hex, wideOpts));     // "DB"
+console.log(handyid.totalSlots(hex, wideOpts));           // 17895696n
+
+// Invalid configuration examples
+try {
+  handyid.encode("42", 1, undefined, { minLength: 5, maxLength: 3 });
+} catch (error) {
+  console.log(error.code); // "invalid_length"
+}
+try {
+  handyid.encode("42", 1, undefined, { minLength: 4, maxLength: 15 });
+} catch (error) {
+  console.log(error.code); // "invalid_length"
+}
+try {
+  handyid.encode("42", 1, "aab");
+} catch (error) {
+  console.log(error.code); // "invalid_alphabet"
+}
+```
+
+Rules:
+
+- Alphabet: at least 2 unique printable ASCII characters (`0x21..0x7E`), no spaces.
+  Pass the **raw** alphabet; the library shuffles it per seed.
+- Lengths: `1 <= minLength <= maxLength <= 32`, and the capacity and Feistel round
+  arithmetic must fit in `int64` (otherwise `invalid_length` / `invalid_alphabet`).
+- The seed, alphabet, and length bounds are part of the deployed format — persist all
+  three with stored IDs.
+
+**Wrong seed warning:** a well-formed code from another seed is not detected; it decodes
+to a different slot under the wrong seed. Route codes by component context and keep seeds
+stable.
+
+## Error handling
+
+Errors throw `HandyIDError` with a `code` property:
+
+```js
+import { HandyIDError, loadHandyID } from "handyid";
+
+const handyid = await loadHandyID();
+try {
+  handyid.decode("42", "579d");
+} catch (error) {
+  if (error instanceof HandyIDError && error.code === "invalid_code") {
+    console.error(error.message);
+    // handyid: invalid identifier code: character '9' at position 3 is not in the
+    // alphabet; allowed characters: 3457DFHJPRTaefhjnrty (length 4..12, case-sensitive)
+  }
+}
+```
+
+Error codes: `invalid_seed`, `invalid_alphabet`, `invalid_length`, `exhausted`,
+`invalid_code`, `invalid_slot`, `internal`, `runtime_error`.
+
+## Package contents
+
+- `handyid.mjs` — ES module wrapper
+- `handyid.d.ts` — TypeScript declarations
+- `handyid-js.wasm` — Go-compiled WebAssembly core
+- `wasm_exec.js` — Go WebAssembly runtime loader
+- `package.json`, `README.md`
+
+## Links
+
+- Repository and full docs: https://github.com/FachengG/handyid
+- Format design and guarantees: https://github.com/FachengG/handyid/blob/main/DESIGN.md
+- Cross-language bindings guide: https://github.com/FachengG/handyid/blob/main/bindings/README.md
+- Issues: https://github.com/FachengG/handyid/issues
+
+## License
+
+MIT License. Copyright (c) 2026 Facheng Guo.

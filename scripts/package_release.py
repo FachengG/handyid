@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""Assemble clearly named per-language/per-platform zip assets for a release.
+
+Usage: package_release.py ARTIFACTS_DIR OUTPUT_DIR VERSION
+
+ARTIFACTS_DIR contains downloaded GitHub Actions artifacts; OUTPUT_DIR receives
+one zip per language/platform plus SHA256SUMS and BUILD-INFO.txt.
+"""
+from __future__ import annotations
+
+import hashlib
+import shutil
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+FORMAT_FACTS = (
+    "handyid format v1\n"
+    "Default alphabet: 3457DFHJPRTaefhjnrty (20 chars, case-sensitive)\n"
+    "Default code length: 4..12; custom alphabets and length bounds are supported.\n"
+    "Docs: https://github.com/FachengG/handyid\n"
+)
+
+
+def find_one(root: Path, name: str, component: str | None = None) -> Path | None:
+    matches = sorted(p for p in root.rglob(name) if p.is_file())
+    if component is not None:
+        matches = [p for p in matches if component in p.parts]
+    return matches[0] if matches else None
+
+
+def write_zip(out_path: Path, entries: list[tuple[str, Path | bytes]]) -> None:
+    with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for arcname, source in entries:
+            if isinstance(source, bytes):
+                archive.writestr(arcname, source)
+            else:
+                archive.write(source, arcname)
+
+
+def readme_bytes(title: str, usage: str) -> bytes:
+    return (f"{title}\n{'=' * len(title)}\n\n{usage}\n\n{FORMAT_FACTS}").encode("utf-8")
+
+
+def main() -> None:
+    if len(sys.argv) != 4:
+        raise SystemExit("usage: package_release.py ARTIFACTS_DIR OUTPUT_DIR VERSION")
+    artifacts = Path(sys.argv[1]).resolve()
+    output = Path(sys.argv[2]).resolve()
+    version = sys.argv[3].lstrip("v")
+    if not artifacts.is_dir():
+        raise SystemExit(f"missing artifacts directory: {artifacts}")
+    if output.exists():
+        shutil.rmtree(output)
+    output.mkdir(parents=True)
+
+    created: list[Path] = []
+
+    # CLI binaries: one zip per platform.
+    cli_platforms = [
+        ("darwin-arm64", "handyid-darwin-arm64", "darwin-arm64"),
+        ("darwin-amd64", "handyid-darwin-amd64", "darwin-amd64"),
+        ("linux-amd64", "handyid-linux-amd64", "linux-amd64"),
+        ("linux-arm64", "handyid-linux-arm64", "linux-arm64"),
+        ("windows-amd64", "handyid-windows-amd64.exe", "windows-amd64"),
+        ("windows-arm64", "handyid-windows-arm64.exe", "windows-arm64"),
+    ]
+    for platform, filename, _ in cli_platforms:
+        binary = find_one(artifacts, filename, "cli")
+        if binary is None:
+            print(f"warning: missing CLI binary {filename}", file=sys.stderr)
+            continue
+        stem = f"handyid-cli-{version}-{platform}"
+        package = output / f"{stem}.zip"
+        write_zip(package, [
+            (f"{stem}/{binary.name}", binary),
+            (f"{stem}/README.txt", readme_bytes(
+                f"handyid CLI {version} ({platform})",
+                f"Run ./{binary.name} encode -seed 42 -slot 1\n"
+                "Subcommands: encode, decode, validate, alphabet, normalize, version.\n"
+                "Flags: -alphabet, -min-length, -max-length, -trim.",
+            )),
+        ])
+        created.append(package)
+
+    # C shared libraries + header: one zip per platform.
+    c_platforms = [
+        ("darwin-arm64", "libhandyid.dylib"),
+        ("darwin-amd64", "libhandyid.dylib"),
+        ("linux-amd64", "libhandyid.so"),
+        ("linux-arm64", "libhandyid.so"),
+        ("windows-amd64", "handyid.dll"),
+    ]
+    header = find_one(artifacts, "handyid.h")
+    if header is None:
+        print("warning: missing handyid.h", file=sys.stderr)
+    for platform, libname in c_platforms:
+        library = find_one(artifacts, libname, platform)
+        if library is None:
+            print(f"warning: missing C library {platform}/{libname}", file=sys.stderr)
+            continue
+        stem = f"handyid-c-{version}-{platform}"
+        package = output / f"{stem}.zip"
+        entries: list[tuple[str, Path | bytes]] = [
+            (f"{stem}/lib/{libname}", library),
+            (f"{stem}/README.txt", readme_bytes(
+                f"handyid C library {version} ({platform})",
+                f"Link against lib/{libname} and include include/handyid.h.",
+            )),
+        ]
+        if header is not None:
+            entries.append((f"{stem}/include/handyid.h", header))
+        write_zip(package, entries)
+        created.append(package)
+
+    # Java jar.
+    jar = find_one(artifacts, "handyid.jar")
+    if jar is not None:
+        stem = f"handyid-java-{version}"
+        package = output / f"{stem}.zip"
+        write_zip(package, [
+            (f"{stem}/handyid.jar", jar),
+            (f"{stem}/README.txt", readme_bytes(
+                f"handyid Java {version}",
+                "Requires JDK 22+. Put handyid.jar on the classpath and provide the "
+                "platform C shared library via HANDYID_LIBRARY or -Dhandyid.library.",
+            )),
+        ])
+        created.append(package)
+    else:
+        print("warning: missing handyid.jar", file=sys.stderr)
+
+    # JavaScript/TypeScript + WASM bundle (package directory is npm-installable).
+    js_files = ["handyid.mjs", "handyid.d.ts", "handyid-js.wasm", "wasm_exec.js", "package.json", "README.md"]
+    js_dir = None
+    mjs = find_one(artifacts, "handyid.mjs")
+    if mjs is not None:
+        candidate = mjs.parent
+        if all((candidate / name).is_file() for name in js_files):
+            js_dir = candidate
+    if js_dir is None:
+        collected: dict[str, Path] = {}
+        for name in js_files:
+            path = find_one(artifacts, name)
+            if path is not None:
+                collected[name] = path
+        if len(collected) == len(js_files):
+            temp = Path(tempfile.mkdtemp())
+            for name, path in collected.items():
+                shutil.copy2(path, temp / name)
+            js_dir = temp
+    if js_dir is not None:
+        stem = f"handyid-js-wasm-{version}"
+        package = output / f"{stem}.zip"
+        write_zip(package, [(f"{stem}/{name}", js_dir / name) for name in js_files])
+        created.append(package)
+    else:
+        print("warning: missing JS/WASM package files", file=sys.stderr)
+
+    # WASI CLI webassembly.
+    wasi = find_one(artifacts, "handyid-wasi.wasm")
+    if wasi is not None:
+        stem = f"handyid-wasi-{version}"
+        package = output / f"{stem}.zip"
+        write_zip(package, [
+            (f"{stem}/handyid-wasi.wasm", wasi),
+            (f"{stem}/README.txt", readme_bytes(
+                f"handyid WASI CLI {version}",
+                "Run with a WASI preview 1 runtime, e.g.\n"
+                "  wasmtime handyid-wasi.wasm encode -seed 42 -slot 1",
+            )),
+        ])
+        created.append(package)
+    else:
+        print("warning: missing handyid-wasi.wasm", file=sys.stderr)
+
+    # Python wheels: one zip per platform/wheel.
+    wheels = sorted(p for p in artifacts.rglob("handyid-*.whl") if p.is_file())
+    for wheel in wheels:
+        tag = wheel.stem.split("-py3-none-", 1)[-1]
+        stem = f"handyid-python-{version}-{tag}"
+        package = output / f"{stem}.zip"
+        entries: list[tuple[str, Path | bytes]] = [
+            (f"{stem}/{wheel.name}", wheel),
+            (f"{stem}/README.txt", readme_bytes(
+                f"handyid Python {version} ({tag})",
+                f"Install with: pip install {wheel.name}\n"
+                "The wheel bundles the platform native library; no compiler is needed.",
+            )),
+        ]
+        python_readme = Path(__file__).resolve().parent.parent / "bindings" / "python" / "README.md"
+        if python_readme.is_file():
+            entries.append((f"{stem}/README.md", python_readme))
+        write_zip(package, entries)
+        created.append(package)
+
+    # npm tarball, wrapped in a clearly named zip as well.
+    tarball = find_one(artifacts, f"handyid-{version}.tgz")
+    if tarball is not None:
+        stem = f"handyid-npm-{version}"
+        package = output / f"{stem}.zip"
+        write_zip(package, [
+            (f"{stem}/{tarball.name}", tarball),
+            (f"{stem}/README.txt", readme_bytes(
+                f"handyid npm package {version}",
+                f"Install with: npm install ./{tarball.name}",
+            )),
+        ])
+        created.append(package)
+    else:
+        print(f"warning: missing handyid-{version}.tgz", file=sys.stderr)
+
+    # Checksums and build metadata.
+    sums_lines = []
+    for path in sorted(created):
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        sums_lines.append(f"{digest}  {path.name}")
+    (output / "SHA256SUMS").write_text("\n".join(sums_lines) + "\n", encoding="utf-8")
+    (output / "BUILD-INFO.txt").write_text(
+        f"name: handyid\nformat_version: 1\nversion: {version}\n"
+        "base_alphabet: 3457DFHJPRTaefhjnrty\n"
+        "default_length: 4..12\n"
+        "packages: cli, c, java, js-wasm, wasi, python, npm (each in its own zip)\n",
+        encoding="utf-8",
+    )
+    print(f"==> packaged {len(created)} zip assets into {output}")
+
+
+if __name__ == "__main__":
+    main()
