@@ -1,0 +1,134 @@
+# Changelog
+
+All notable changes to `handyid` are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
+this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.0.0] - 2026-12-25
+
+Initial public release.
+
+### Added
+
+- **Format v1** — a frozen deterministic identifier format that maps 1-based integer
+  slots to 4–12 character codes and recovers slots exactly without a database.
+  - Default alphabet `3457DFHJPRTaefhjnrty` (20 characters: digits `3`, `4`, `5`, `7` and
+    visually distinct mixed-case letters; look-alikes such as `0/O/o`, `1/I/i/L/l`,
+    `2/Z/z`, `6/G/b`, `8/B`, `9/g`, `S/s`, `U/u`, `V/v`, and the `K/k` case pair are
+    excluded).
+  - Length segments `20^4..20^12` with `4,311,578,947,360,000` total slots; codes fill
+    the 4-character segment before growing to 5, 6, and up to 12 characters. Capacities
+    are computed by iterating over the alphabet and length bounds (no hand-maintained
+    total or per-width constant list), so they cannot drift from the format definition.
+  - Deterministic seed-driven Fisher–Yates alphabet shuffle from
+    SHA-256(`seed + ":shuffle:" + counter`).
+  - Four-round Feistel permutation over base-N digits with SHA-256-derived round
+    coefficients and exact inverse; no runtime randomness, hashing collision retries, or
+    database lookups.
+  - Bijection per width segment: collision-free, gapless, deterministic, and reversible.
+- **Human-error-focused design** — identifiers are designed for people to read, write,
+  copy, dictate, remember, and re-enter in workflows that still rely on handwritten IDs:
+  IoT field labels, farm records, takeaway tickets, and outdoor delivery, inspection, and
+  repair work. The README and DESIGN document the human transcription error motivation,
+  the look-alike-free alphabet, the three validation layers (format validity, seed-bound
+  decoding, domain validity), and the manual-entry check that reports the allowed
+  alphabet when input is invalid.
+- **Custom alphabets** — `Options.Alphabet`, `NewWithAlphabet`, `NewWithOptions`,
+  `NewValidatorWithAlphabet`, and one-shot `EncodeWithAlphabet`/`DecodeWithAlphabet`.
+  Alphabets require at least two unique printable ASCII characters (`0x21..0x7E`, no
+  spaces), compute their capacity from `sum(base^4..base^12)`, reject duplicates and
+  invalid characters, and reject overflow (base 37 maximum; base 38 returns
+  `ErrInvalidAlphabet`). Empty string selects the default alphabet. `Format()` reflects
+  the configured alphabet and computed `TotalSlots`.
+- **Computed per-alphabet capacity** — `CapacityForAlphabet` returns the 4..12 slot
+  capacity for the default or a custom alphabet without constructing a generator;
+  wrappers expose equivalent helpers (for example C's
+  `handyid_total_slots_for_alphabet`, C++'s `totalSlots`, C#'s `TotalSlotsForAlphabet`).
+  The C header intentionally omits a `HANDYID_TOTAL_SLOTS` macro to avoid drift and
+  exposes `handyid_total_slots()` / `handyid_total_slots_for_alphabet()` instead.
+- **Go API** — `Generator` (`EncodeSlot`, `DecodeSlot`, `Alphabet`,
+  `ConfiguredAlphabet`, `Format`, `Seed`, `Validator`, `ValidCode`), `Validator`
+  (`Validate`, `ValidateInput`, `Valid`), constructors `New` (panics on blank seed),
+  `NewChecked`, `NewWithAlphabet`, `NewWithOptions`, `NewValidator*`, one-shot helpers
+  `Encode`, `Decode`, `EncodeWithAlphabet`, `DecodeWithAlphabet`, `EncodeWithOptions`,
+  `DecodeWithOptions`, `Normalize`, `ValidCode`, `ValidateSeed`, `FormatV1`,
+  `CapacityForAlphabet`, `CapacityForOptions`, sentinel errors (`ErrInvalidCode`,
+  `ErrExhausted`, `ErrInvalidSeed`, `ErrInvalidAlphabet`, `ErrInvalidLength`), frozen
+  format constants (`BaseAlphabet`, `MinLength`, `MaxLength`, `FormatVersion`), and a
+  package-initialization-computed `TotalSlots` (derived from `BaseAlphabet` and the
+  default length bounds; no hand-maintained per-width constant list or literal total).
+- **Configurable length bounds (all interfaces)** — `Options{MinLength, MaxLength}` selects
+  custom bounds (zero values mean the defaults 4 and 12; allowed 1..32, checked for slot
+  capacity and Feistel round-arithmetic overflow). `Format()` reports effective bounds
+  and computed `TotalSlots`; `CapacityForOptions` computes capacity without constructing
+  a generator. The CLI exposes `-min-length` / `-max-length` (and `-alphabet`) on
+  `encode`, `decode`, `validate`, and `alphabet`. Compiled C ABI and language wrappers
+  expose custom alphabets and custom length bounds (via `*_with_options`, CLI
+  `-min-length`/`-max-length`, and binding options/parameters); invalid bounds return
+  `ErrInvalidLength` / `invalid_length` / `HANDYID_ERR_INVALID_LENGTH` (`-7`).
+- **Version support policy** — each release supports major language/runtime versions
+  from the four years before its release date through the release date (this release,
+  2026-12-25: Go 1.18–1.27+, Python 3.8+, Node.js 18+, .NET 6+, C++17, JDK 22+). Older
+  versions are not guaranteed; build from source or adapt the binding if needed.
+- **Go version coverage** — Go module language version is Go 1.18 (2022), and the code
+  avoids post-1.18 language/library features so it builds on **every Go minor release
+  from 1.18 through the latest (1.18, 1.19, 1.20, 1.21, 1.22, 1.23,
+  1.24, 1.25, 1.26, 1.27, and current stable)**; CI runs that full compatibility
+  matrix. 
+- **Actionable validation errors** — invalid-code errors wrap `ErrInvalidCode` and
+  include the reason, the offending character and 1-based position when applicable, the
+  full allowed alphabet, the length range, and a case-sensitivity note.
+- **Release pipeline and packaged language versions** — `.github/workflows/release.yml`
+  runs Go tests, race tests, fuzz pass, and cross-language binding tests, then builds
+  and publishes GitHub Release assets: CLI binaries (darwin/linux/windows × amd64/arm64),
+  js/wasm and wasip1/wasm, C shared libraries (Linux amd64/arm64, macOS arm64/amd64,
+  Windows amd64) plus `handyid.h`, `handyid.jar`, npm tarball with bundled WASM
+  (`scripts/package-js.sh`), Python wheels with bundled native library
+  (`scripts/build-python-wheel.sh`), `SHA256SUMS`, and `BUILD-INFO.txt`. Optional npm
+  and PyPI publishing runs when `NPM_TOKEN` / `PYPI_API_TOKEN` secrets are configured.
+  The Go module is published automatically by the release tag (and the proxy is warmed
+  for pkg.go.dev) with no extra secret.
+- **Cross-language bindings and artifacts**
+  - C ABI shared libraries (`cmd/cshared`, `bindings/c/handyid.h`) with `*_with_alphabet`
+    functions, `handyid_shuffled_alphabet`, `handyid_total_slots_for_alphabet`, and
+    `HANDYID_ERR_INVALID_ALPHABET` (`-6`).
+  - Header-only C++17 wrapper (`bindings/cpp/handyid.hpp`).
+  - Python 3 standard-library `ctypes` binding (`bindings/python/handyid.py`) with
+    custom alphabet support and detailed invalid-code messages.
+  - JavaScript/TypeScript WebAssembly binding (`bindings/js/handyid.mjs`,
+    `handyid.d.ts`, `package.json`) with BigInt/decimal-string slot handling and an
+    optional custom alphabet.
+  - Java FFM binding (`bindings/java/src/handyid/HandyID.java`, JDK 22+) with custom
+    alphabet overloads and `dist/java/handyid.jar`.
+  - C# P/Invoke binding (`bindings/csharp/src/HandyID.cs`, .NET 6+) with custom alphabet
+    overloads.
+  - Native CLI binaries for darwin, linux, and windows (amd64 and arm64), JSON output
+    with lossless `slot_text`, and `-alphabet` support. Artifacts are built and uploaded
+    by GitHub Actions (Linux and macOS, Intel amd64 and Apple/ARM arm64 where
+    applicable); `dist/` is gitignored and not committed.
+  - WASI WASM CLI (`dist/wasm/handyid-wasi.wasm`) and JS/WASM library
+    (`dist/wasm/handyid-js.wasm` + `wasm_exec.js`).
+- **Golden-vector contract** — `testdata/format_v1_vectors.json` with neutral seeds,
+  decimal-string slots (lossless for JavaScript above `2^53`), per-seed alphabets, and
+  first/last boundary vectors for every width segment. Shared by Go, Python, JavaScript,
+  Java, C#, and C++ tests.
+- **Tests and quality tooling** — unit, boundary, custom-alphabet, tamper, concurrency,
+  golden-vector, example, and CLI tests; fuzz targets (`FuzzEncodeDecodeRoundTrip`,
+  `FuzzDecodeSlot`); benchmarks; race-detector runs; `make test`, `make race`,
+  `make fuzz`, `make bench`, `make dist`, `make test-bindings`; `scripts/build-dist.sh`
+  and `scripts/test-bindings.sh`; CI workflow for Linux and macOS plus a `linux-arm64`
+  shared-library cross-build.
+- **Documentation and project files** — `README.md`, `DESIGN.md` (full format v1
+  specification, pseudocode, overflow audit, custom alphabet rules, wrong-seed
+  semantics, limitations, future work, and testing matrix), `bindings/README.md`,
+  `bindings/js/README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`, and the
+  MIT `LICENSE`.
+
+### Security
+
+- Documented that codes are identifiers, not secrets or credentials; that SHA-256-derived
+  parameters provide deterministic distribution, not cryptographic secrecy; that wrong
+  seeds are not detected and decode to a different slot; that format v1 has no checksum;
+  and that the shuffle's modulo bias is an accepted tradeoff that does not affect
+  bijections, uniqueness, or reversibility.

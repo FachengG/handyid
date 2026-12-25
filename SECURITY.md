@@ -1,0 +1,163 @@
+# Security policy
+
+## Reporting a vulnerability
+
+Please report security issues privately through GitHub's private vulnerability
+reporting:
+
+<https://github.com/FachengG/handyid/security/advisories/new>
+
+Do **not** open a public issue, pull request, or discussion for a suspected
+vulnerability. Include:
+
+- the affected version or commit and the format version;
+- the affected component (Go library, C ABI, CLI, WASM, Python/JS/Java/C#/C++ binding);
+- steps to reproduce or a proof of concept;
+- the impact you expect and any suggested mitigation.
+
+You will receive an acknowledgement as soon as the report is reviewed. Valid reports
+are triaged, fixed, and coordinated for disclosure; credit is given when appropriate and
+requested.
+
+For non-sensitive questions, the maintainer (Facheng Guo) is publicly reachable on
+LinkedIn: <https://www.linkedin.com/in/fachengguo/>.
+
+## Supported versions
+
+<table align="center">
+  <thead>
+    <tr>
+      <th align="center">Version</th>
+      <th align="center">Supported</th>
+      <th align="center">Notes</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="center"><code>1.0.x</code></td>
+      <td align="center">Yes</td>
+      <td align="center">Format v1 is frozen; the current public release line.</td>
+    </tr>
+    <tr>
+      <td align="center"><code>&lt; 1.0.0</code></td>
+      <td align="center">No</td>
+      <td align="center">No earlier public releases.</td>
+    </tr>
+  </tbody>
+</table>
+
+Format v1 (`FormatVersion == 1`) is a frozen persisted-data format. Security fixes that
+would change generated codes, the alphabet, the length bounds, the seed derivation, or
+the golden vectors cannot be applied in place; such a change would require a new format
+version and a migration path while keeping v1 decoding available. Security issues in
+bindings, input handling, buffer handling, or documentation can be fixed within 1.0.x
+without changing the format.
+
+## Security model
+
+`handyid` is a deterministic identifier system, **not** a security primitive. Its
+security properties are intentionally limited and documented.
+
+### Codes are identifiers, not secrets or credentials
+
+- Anyone who knows the seed and configured alphabet can enumerate every code and decode
+  every code. Possession of a code must not be treated as authorization; enforce
+  authorization separately.
+- Do not use handyid codes as authentication tokens, password-reset tokens,
+  authorization capabilities, session identifiers, API keys, or any token that must
+  resist an active attacker.
+- SHA-256 is used only to derive deterministic shuffle and round parameters. The seed is
+  a namespace parameter, not a secret key. The construction is not a MAC, signature,
+  encryption scheme, or password hash, and does not claim cryptographic unpredictability.
+
+### Wrong-seed and cross-seed behavior
+
+Seeds are namespaces, not error-detecting tags. For the same alphabet, every seed
+shuffles the same characters, so a well-formed code from another seed passes format
+validation and decodes to a **different slot** instead of failing. Callers that handle
+multiple seeds must route codes by a stable component prefix or request context before
+decoding.
+
+### No integrity protection in format v1
+
+Format v1 contains no checksum or check digit. Replacing a character with another
+character from the allowed alphabet produces another valid code and a different slot.
+Malformed lengths, invalid characters, and wrong case are rejected, but allowed-character
+tampering, transcription errors that land on another allowed character, and cross-seed
+codes are not detected by decoding. Callers should confirm decoded slots against their
+domain records. Do not rely on decode errors for tamper detection.
+
+A future presentation layer (for example a display code with a check suffix) could add
+human typo detection without changing v1 codes; it is not part of format v1.
+
+### Human-factors and case sensitivity
+
+IoT field labels, farm records, takeaway order tickets, and outdoor delivery, inspection,
+and repair work still often rely on handwritten identifiers. Human transcription error is
+the primary design concern, but the mitigations are usability features, not security
+controls. The default alphabet is case-sensitive and excludes look-alike glyphs and
+pairs (`0/O/o`, `1/I/i/L/l`, `2/Z/z`, `6/G/b`, `8/B`, `9/g`, `S/s`, `U/u`, `V/v`, and
+`K/k`). `Normalize` trims surrounding Unicode whitespace only and never folds case. For
+manual entry, invalid-code errors include the allowed alphabet so users can spot a
+misread character; this is usability behavior, not a security control.
+
+### Input handling
+
+- Code length is checked (`4..12`) before arithmetic, so decoding work is bounded.
+- Custom alphabet validation accepts only printable ASCII (`0x21..0x7E`), rejects
+  duplicates and alphabets with fewer than two unique characters, and rejects any
+  alphabet whose 4..12 slot capacity does not fit in `int64` (base 37 maximum; base 38
+  is rejected). Capacity is always computed from the alphabet (`CapacityForAlphabet` /
+  `handyid_total_slots_for_alphabet`), never supplied by the caller, and includes
+  explicit overflow guards. The default `TotalSlots` is derived at package initialization from
+  `BaseAlphabet` and the length bounds; the C header deliberately has no
+  `HANDYID_TOTAL_SLOTS` macro that could drift.
+- `DecodeSlot` uses defensive overflow checks and returns `ErrInvalidCode` rather than
+  wrapping or panicking.
+- `Normalize` is linear in caller-supplied input; applications accepting untrusted large
+  inputs should bound raw input size before normalization.
+- The C ABI is stateless, uses caller-provided buffers with explicit length checks, and
+  retains no Go pointers across calls. Bindings reject embedded NUL where their string
+  types require it.
+- `Generator` and `Validator` are immutable after construction and safe for concurrent
+  use.
+
+### Dependencies and artifacts
+
+- The Go module uses only the Go standard library (Go 1.18+ in `go.mod`); there are no
+  third-party dependencies to audit.
+- Artifacts are built from the repository source by `scripts/build-dist.sh` and
+  published by GitHub Actions; `dist/` is a gitignored build output, not checked-in
+  binaries. Each build writes `dist/SHA256SUMS`; verify checksums and build from source
+  when you need an independently produced binary.
+- The CI workflow builds and uploads artifacts for Linux (amd64, plus a dedicated
+  linux/arm64 shared-library cross-build) and macOS (arm64, with an amd64/Intel slice
+  where the toolchain supports the cross-build), and cross-compiles CLI binaries for
+  darwin, linux, and windows on amd64 and arm64. Windows shared libraries are built by
+  running the script on Windows; they are not produced by default CI.
+
+### Accepted tradeoffs
+
+- The Fisher–Yates shuffle uses `next mod (i+1)` on a 64-bit SHA-256 output, which has a
+  slight statistical bias. It is accepted because it does not affect determinism,
+  uniqueness, the bijection property, or reversibility. See `DESIGN.md`.
+- The seed and a custom alphabet are part of the deployed format; callers must protect
+  them according to their own threat model and persist them with stored identifiers.
+
+## Out of scope
+
+- Misuse of codes as secrets or authorization credentials.
+- Application-level issues such as storing seeds in files or logs where an attacker can
+  read them, missing domain lookup after decoding, or mixing seeds without prefixes.
+- Denial of service caused by callers feeding unbounded input to `Normalize` without
+  bounding it first.
+- Compromised build environments or tampered artifacts whose digests do not match
+  `dist/SHA256SUMS` or a trusted build.
+- Vulnerabilities in third-party runtimes (Go toolchain, Node.js, Python, JDK, .NET, C/C++
+  compilers) themselves; report those to their maintainers.
+
+## Disclosure
+
+Please allow time for a fix and coordinated disclosure before publishing details. Once a
+fix is available, the advisory and release notes will describe the impact and any
+workarounds.

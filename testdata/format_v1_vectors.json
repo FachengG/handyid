@@ -1,0 +1,161 @@
+{
+  "format_version": 1,
+  "alphabet": "3457DFHJPRTaefhjnrty",
+  "min_length": 4,
+  "max_length": 12,
+  "total_slots": "4311578947360000",
+  "vectors": [
+    {
+      "name": "example seed A",
+      "seed": "handyid-example-a",
+      "alphabet": "3jfen5HtRDrTyJF4P7ha",
+      "slots": [
+        {
+          "slot": "1",
+          "code": "yDaJ"
+        },
+        {
+          "slot": "2",
+          "code": "jyaT"
+        },
+        {
+          "slot": "3",
+          "code": "3Tet"
+        },
+        {
+          "slot": "42",
+          "code": "4yjT"
+        }
+      ]
+    },
+    {
+      "name": "example seed B",
+      "seed": "handyid-example-b",
+      "alphabet": "Jt3fy4HPrehjTaDF7R5n",
+      "slots": [
+        {
+          "slot": "1",
+          "code": "aTHD"
+        },
+        {
+          "slot": "2",
+          "code": "DFra"
+        },
+        {
+          "slot": "42",
+          "code": "rFya"
+        }
+      ]
+    },
+    {
+      "name": "example seed C",
+      "seed": "handyid-example-c",
+      "alphabet": "FJD4RTnfta3Hh5jr7yPe",
+      "slots": [
+        {
+          "slot": "1",
+          "code": "fP73"
+        },
+        {
+          "slot": "2",
+          "code": "DHft"
+        },
+        {
+          "slot": "42",
+          "code": "FH4t"
+        }
+      ]
+    },
+    {
+      "name": "format v1 boundary vector",
+      "seed": "handyid-format-v1-vector-seed",
+      "alphabet": "D5jrt3PH7yfnTRaehF4J",
+      "slots": [
+        {
+          "slot": "1",
+          "code": "f54n"
+        },
+        {
+          "slot": "2",
+          "code": "3Hff"
+        },
+        {
+          "slot": "42",
+          "code": "5Hhf"
+        },
+        {
+          "slot": "160000",
+          "code": "faRy"
+        },
+        {
+          "slot": "160001",
+          "code": "f5D4n"
+        },
+        {
+          "slot": "3360000",
+          "code": "faHRy"
+        },
+        {
+          "slot": "3360001",
+          "code": "jf534n"
+        },
+        {
+          "slot": "67360000",
+          "code": "TfaTRy"
+        },
+        {
+          "slot": "67360001",
+          "code": "jf5r34n"
+        },
+        {
+          "slot": "1347360000",
+          "code": "Tfa7TRy"
+        },
+        {
+          "slot": "1347360001",
+          "code": "Rjf5t34n"
+        },
+        {
+          "slot": "26947360000",
+          "code": "DTfa3TRy"
+        },
+        {
+          "slot": "26947360001",
+          "code": "Rjf5Ft34n"
+        },
+        {
+          "slot": "538947360000",
+          "code": "DTfat3TRy"
+        },
+        {
+          "slot": "538947360001",
+          "code": "TRjf5et34n"
+        },
+        {
+          "slot": "10778947360000",
+          "code": "nDTfah3TRy"
+        },
+        {
+          "slot": "10778947360001",
+          "code": "TRjf5Jet34n"
+        },
+        {
+          "slot": "215578947360000",
+          "code": "nDTfahh3TRy"
+        },
+        {
+          "slot": "215578947360001",
+          "code": "nTRjf5Het34n"
+        },
+        {
+          "slot": "4311578947359999",
+          "code": "RD3y37TJTHyf"
+        },
+        {
+          "slot": "4311578947360000",
+          "code": "fnDTfahh3TRy"
+        }
+      ]
+    }
+  ]
+}

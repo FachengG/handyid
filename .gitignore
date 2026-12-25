@@ -1,0 +1,77 @@
+# ---------------------------------------------------------------------------
+# Never publish: secrets, credentials, and private/local configuration
+# ---------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+*.jks
+*.secret
+credentials*
+secrets/
+private/
+local/
+notes/
+scratch/
+*.local
+*.private
+*.log
+
+# Private assistant/agent instructions and local tooling state
+.claude/
+.cursor/
+.windsurf/
+.continue/
+.codex/
+AGENTS.md
+CLAUDE.md
+
+# ---------------------------------------------------------------------------
+# Generated distribution artifacts (built by CI / release workflow)
+# ---------------------------------------------------------------------------
+/dist/
+*.tgz
+*.whl
+*.jar
+*.wasm
+*.dylib
+*.so
+*.dll
+*.exe
+*.class
+*.pyc
+__pycache__/
+
+# ---------------------------------------------------------------------------
+# Build, test, coverage, and benchmark output
+# ---------------------------------------------------------------------------
+*.test
+*.prof
+*.out
+coverage.out
+coverage.*
+tmp/
+.cache/
+go.work
+go.work.sum
+bindings/csharp/**/bin/
+bindings/csharp/**/obj/
+node_modules/
+.pytest_cache/
+.venv/
+venv/
+
+# ---------------------------------------------------------------------------
+# OS and editor metadata
+# ---------------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
