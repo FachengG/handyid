@@ -1,3 +1,5 @@
+English | [简体中文](README.zh-CN.md)
+
 # handyid for Python
 
 **Short, unambiguous, human-friendly IDs that people can read, write, copy, and re-enter
@@ -25,6 +27,57 @@ library `ctypes` binding:
 > delivery, maintenance, or inspection logs often rely on handwritten or copied IDs.
 > `handyid` minimizes human transcription error in these moments.
 
+## Pain points, needs, and practice
+
+Have you ever copied a unique ID by hand? Was it easy to read? Was it too long? Was it
+easy to copy or read wrong?
+
+### Pain points
+
+- **Handwritten field IDs are error-prone.** IoT labels, farm records, takeaway tickets,
+  clothing labels, delivery slips, and maintenance logs are copied by hand;
+  `0/O`, `1/I/l`, `2/Z`, `6/G`, `8/B`, `9/g`, and case pairs (`K/k`) are easily confused.
+- **Errors stay silent.** A mistyped character may still look like a valid code; the
+  mismatch is discovered only later when a device, order, or record cannot be matched.
+- **Offline data tools.** Field laptops, handheld terminals, and local scripts cannot
+  always query a database to resolve or validate an ID.
+- **Drift between services.** Reimplementing ID logic in Python while the backend uses Go
+  (or another language) produces encodings that do not validate across components.
+
+### Needs
+
+- Short (4-character default), unambiguous, case-sensitive codes.
+- Deterministic, collision-free, reversible code ↔ slot mapping with no database.
+- Fast Go-compiled encoding/decoding through a standard-library-only `ctypes` wrapper,
+  with no Go toolchain needed at runtime and no third-party dependencies.
+- Clear `InvalidCodeError` messages that list the allowed alphabet and length range for
+  manual entry.
+- Custom alphabets and length bounds (`1..32`, int64-safe) persisted with stored IDs.
+
+### Practice
+
+- **Provisioning/labeling:** encode the slot with the component seed, print the code, and
+  store the slot + seed + alphabet + length bounds.
+- **Manual entry:** call `validate(value, trim=True)`; catch `InvalidCodeError` and show
+  the message (including the allowed alphabet) so the operator can correct a typo.
+- **Keep seeds per component:** devices, orders, plots, and inspections use separate
+  stable seeds; a wrong-seed code decodes to another slot without error.
+- **Cross-language consistency:** the same seed and format work in Go, JS/TS, Java, C#,
+  C/C++, CLI, and WASI, verified by shared golden vectors.
+
+```python
+from handyid import HandyID, InvalidCodeError
+
+h = HandyID("42")                      # component seed, kept stable
+code = h.encode(1)                     # "y4PR" — print on the label
+
+# Manual entry later: trim, validate, and show allowed characters on errors.
+try:
+    result = h.validate("  y4PR\n", trim=True)  # ValidationResult(code='y4PR', slot=1)
+except InvalidCodeError as error:
+    print(error)                       # lists allowed alphabet and length range
+```
+
 ## Why is it fast? (Go-compiled core)
 
 The identifier arithmetic is **not** implemented in Python. The core is written in Go
@@ -43,10 +96,10 @@ native library bundled in the wheel.
 
 ## Supported versions
 
-- **Python 3.8+** (2022-era through current Python 3.x)
+- **Python 3.8+** through current Python 3.x
 - Prebuilt wheels for Linux amd64/arm64, macOS arm64/x86_64, Windows amd64
-- The release supports major runtimes from the four years before each release date;
-  for older Python versions build/adapt from source: https://github.com/FachengG/handyid
+- The release supports Python 3.8+; for older Python versions build or adapt from
+  source: https://github.com/FachengG/handyid
 
 ## Install
 
@@ -84,8 +137,8 @@ print(total_slots())                      # 4311578947360000
   (`min_length=`, `max_length=`, 1..32, int64-safe). Capacity is always recomputed from
   the configuration.
 - **Manual-entry check** — invalid input raises `InvalidCodeError` whose message
-  includes the offending character/position, the allowed alphabet and the length range,
-  helping users spot a misread character.
+  includes the allowed alphabet and the length range, helping users spot a misread
+  character.
 - **Stateless, thread-safe API** — immutable `HandyID` objects; the C bridge holds no
   per-call state.
 
@@ -316,7 +369,7 @@ and keep seeds stable.
 ## Decoding and recovering the original slot
 
 `decode` reverses any valid code back to its 1-based slot without a database. Use
-`validate`/`validate_input` when accepting user-entered text so surrounding whitespace is
+`validate` (with `trim=True`) when accepting user-entered text so surrounding whitespace is
 trimmed and errors explain the allowed alphabet and length range.
 
 ```python
@@ -417,6 +470,7 @@ for call, error_type in [
 - Format design and guarantees: https://github.com/FachengG/handyid/blob/main/DESIGN.md
 - Cross-language bindings guide: https://github.com/FachengG/handyid/blob/main/bindings/README.md
 - Issues: https://github.com/FachengG/handyid/issues
+- Language guides: [overview](https://github.com/FachengG/handyid/blob/main/bindings/README.md), [C](https://github.com/FachengG/handyid/blob/main/bindings/c/README.md), [C++](https://github.com/FachengG/handyid/blob/main/bindings/cpp/README.md), [Python](https://github.com/FachengG/handyid/blob/main/bindings/python/README.md), [JavaScript/TypeScript](https://github.com/FachengG/handyid/blob/main/bindings/js/README.md), [Java](https://github.com/FachengG/handyid/blob/main/bindings/java/README.md), [C#](https://github.com/FachengG/handyid/blob/main/bindings/csharp/README.md), [CLI](https://github.com/FachengG/handyid/blob/main/bindings/cli/README.md), [WASI](https://github.com/FachengG/handyid/blob/main/bindings/wasi/README.md)
 
 ## License
 

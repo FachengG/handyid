@@ -1,3 +1,5 @@
+English | [简体中文](README.zh-CN.md)
+
 # handyid
 
 **Short, unambiguous, human-friendly IDs for JavaScript and TypeScript — powered by a
@@ -34,6 +36,61 @@ required**, **no runtime dependencies**, and **TypeScript types included**.
 > delivery, maintenance, or inspection logs often rely on handwritten or copied IDs.
 > `handyid` minimizes human transcription error in these moments.
 
+## Pain points, needs, and practice
+
+Have you ever copied a unique ID by hand? Was it easy to read? Was it too long? Was it
+easy to copy or read wrong?
+
+### Pain points
+
+- **Handwritten and spoken IDs fail.** Device labels, farm records, takeaway tickets,
+  clothing labels, delivery slips, and inspection logs are copied by people;
+  `0/O`, `1/I/l`, `2/Z`, `6/G`, `8/B`, `9/g`, and case pairs (`K/k`) are easily confused.
+- **Errors stay silent.** A mistyped character may still look like a valid code; the
+  mismatch surfaces only later when a device, order, or record cannot be matched.
+- **Browser and edge workloads are offline.** A tablet or kiosk in the field may have no
+  database connection to resolve an ID.
+- **Front-end/back-end drift.** Reimplementing ID logic in JavaScript while the backend
+  uses Go (or another language) produces codes that do not validate across components.
+
+### Needs
+
+- Short (4-character default), unambiguous, case-sensitive codes that are safe to print,
+  dictate, and type.
+- Deterministic, collision-free, reversible code ↔ slot mapping with no database.
+- The same Go-compiled behavior in browsers and Node.js: a WASM core with no runtime
+  dependencies and no Go toolchain required by consumers.
+- Exact 64-bit slot handling (`BigInt`/decimal strings) and validation errors that list
+  the allowed alphabet and length range.
+- Custom alphabets and length bounds (`1..32`, int64-safe) persisted with stored IDs.
+
+### Practice
+
+- **Provisioning/labeling:** encode the slot with the component seed, print the code, and
+  store the slot + seed + alphabet + length bounds.
+- **Manual entry:** use `validate(seed, input, { trim: true })`; catch `HandyIDError` and
+  show `error.message` (which lists allowed characters) so the user can correct a typo.
+- **Keep seeds per component:** devices, orders, plots, and inspections use separate
+  stable seeds; a wrong-seed code decodes to another slot without error.
+- **Cross-language consistency:** the same seed and format work in Go, Python, Java, C#,
+  C/C++, CLI, and WASI, verified by shared golden vectors.
+
+```js
+import { loadHandyID, HandyIDError } from "handyid";
+
+const handyid = await loadHandyID();
+
+// Create: slot 1 with seed "42" -> "y4PR" (print on the label).
+const code = handyid.encode("42", 1);
+
+// Manual entry later: trim, validate, and show allowed characters on errors.
+try {
+  const checked = handyid.validate("42", "  y4PR\n", { trim: true }); // slot 1n
+} catch (error) {
+  if (error instanceof HandyIDError) console.error(error.message); // lists allowed alphabet
+}
+```
+
 ## Why is it fast? (Go-compiled WebAssembly)
 
 The identifier arithmetic is **not** implemented in JavaScript. The core is written in
@@ -54,8 +111,8 @@ Go and compiled to WebAssembly (`handyid-js.wasm`), bundled in this package:
 - Node.js **18+** (ESM) or a modern browser with WebAssembly
 - TypeScript 4.7+ (NodeNext module resolution) if you use TypeScript
 
-Each release supports major runtimes from the four years before its release date; for
-older runtimes, build or adapt from source: https://github.com/FachengG/handyid.
+Each release supports Node.js 18+ and modern WebAssembly-capable browsers; for older
+runtimes, build or adapt from source: https://github.com/FachengG/handyid.
 
 ## Quick start
 
@@ -322,7 +379,7 @@ Error codes: `invalid_seed`, `invalid_alphabet`, `invalid_length`, `exhausted`,
 - `handyid.d.ts` — TypeScript declarations
 - `handyid-js.wasm` — Go-compiled WebAssembly core
 - `wasm_exec.js` — Go WebAssembly runtime loader
-- `package.json`, `README.md`
+- `package.json`, `README.md`, `README.zh-CN.md`
 
 ## Decoding and recovering the original slot
 
@@ -351,7 +408,7 @@ console.log(handyid.validate("42", "  EBC ", { trim: true, alphabet: hex, minLen
 Every exposed member and error code is shown below.
 
 ```js
-import { loadHandyID, HandyID, HandyIDError } from "handyid";
+import { loadHandyID, HandyIDError } from "handyid";
 
 // loadHandyID(options?) — defaults find bundled wasm/exec; custom URLs supported
 const handyid = await loadHandyID();
@@ -427,6 +484,7 @@ for (const run of errorCases) {
 - Format design and guarantees: https://github.com/FachengG/handyid/blob/main/DESIGN.md
 - Cross-language bindings guide: https://github.com/FachengG/handyid/blob/main/bindings/README.md
 - Issues: https://github.com/FachengG/handyid/issues
+- Language guides: [overview](https://github.com/FachengG/handyid/blob/main/bindings/README.md), [C](https://github.com/FachengG/handyid/blob/main/bindings/c/README.md), [C++](https://github.com/FachengG/handyid/blob/main/bindings/cpp/README.md), [Python](https://github.com/FachengG/handyid/blob/main/bindings/python/README.md), [JavaScript/TypeScript](https://github.com/FachengG/handyid/blob/main/bindings/js/README.md), [Java](https://github.com/FachengG/handyid/blob/main/bindings/java/README.md), [C#](https://github.com/FachengG/handyid/blob/main/bindings/csharp/README.md), [CLI](https://github.com/FachengG/handyid/blob/main/bindings/cli/README.md), [WASI](https://github.com/FachengG/handyid/blob/main/bindings/wasi/README.md)
 
 ## License
 

@@ -1,3 +1,5 @@
+English | [简体中文](README.zh-CN.md)
+
 # handyid for C
 
 **Short, unambiguous, human-friendly IDs that people can read, write, copy, and re-enter
@@ -18,14 +20,71 @@ library and a plain C header.
 > delivery, maintenance, or inspection logs often rely on handwritten or copied IDs.
 > `handyid` minimizes human transcription error in these moments.
 
+## Pain points, needs, and practice
+
+Have you ever copied a unique ID by hand? Was it easy to read? Was it too long? Was it
+easy to copy or read wrong?
+
+### Pain points
+
+- **Misread field labels.** IoT device tags, farm equipment, takeaway tickets, clothing
+  labels, and delivery or inspection slips are written, read aloud, and retyped by
+  people; `0/O`, `1/I/l`, `2/Z`, `6/G`, `8/B`, `9/g`, and `K/k` are easy to confuse in
+  poor light, with gloves on, or in wet weather.
+- **Silent errors.** A mistyped character can still look like a valid code; the mistake is
+  discovered only when the device, order, or inspection record cannot be matched.
+- **No database in the field.** Embedded controllers, handheld terminals, and offline
+  devices need to decode/validate without network access.
+- **Unclear feedback.** Without the allowed alphabet and length range, a worker cannot
+  tell whether a code was misread or is simply invalid.
+
+### Needs
+
+- Short (4-character default), unambiguous, case-sensitive codes printed cleanly on
+  labels and tickets.
+- Deterministic, collision-free, reversible encoding/decoding with no runtime
+  dependencies and no dynamic memory allocation by the library.
+- A small shared library + header that embeds the Go-compiled core, works from plain C
+  (and C++/Rust/other FFI callers), and returns status codes plus the configured
+  alphabet for manual-entry hints.
+- Custom alphabets and length bounds (`1..32`, int64-safe) persisted with stored IDs.
+
+### Practice
+
+- **Provisioning/labeling:** encode a slot with the component's seed, print the code, and
+  store the slot + seed + alphabet + length bounds.
+- **Handheld/terminal entry:** call `handyid_validate` with `trim` enabled; on
+  `HANDYID_ERR_INVALID_CODE`, display the configured alphabet and the allowed length range
+  so the operator can spot the misread character.
+- **Offline use:** ship `libhandyid` with the firmware/application; all calls are
+  stateless and thread-safe.
+- **Cross-language consistency:** the same seed and format work in Go, Python,
+  JavaScript/TypeScript, Java, C#, C++, CLI, and WASI, verified by shared golden vectors.
+
+```c
+/* Create: slot 1 with seed "42" -> "y4PR" (print on the label). */
+char code[32];
+handyid_encode("42", 1, code, sizeof(code));
+
+/* Manual entry later: trim, validate, and explain errors to the operator. */
+char normalized[32];
+long long slot = 0;
+if (handyid_validate("42", "  y4PR\n", 1, &slot, normalized, sizeof(normalized)) == HANDYID_OK) {
+    printf("%s -> slot %lld\n", normalized, slot);
+} else {
+    char alphabet[64];
+    handyid_base_alphabet(alphabet, sizeof(alphabet));
+    fprintf(stderr, "Invalid code. Allowed characters: %s (length 4..12)\n", alphabet);
+}
+```
+
 ## Supported platforms and toolchains
 
 - C11 compiler (header is C++17 friendly)
 - Shared library zips: Linux amd64/arm64, macOS arm64/x86_64, Windows amd64
 - Header: `handyid.h` (const-correct prototypes, `extern "C"` guards)
-- Each release supports major platforms/compilers from the four years before its release
-  date; older targets can build from source:
-  https://github.com/FachengG/handyid
+- Each release supports the platforms/compilers listed above; older targets can build
+  from source: https://github.com/FachengG/handyid
 
 ## Using the library
 
@@ -36,6 +95,7 @@ handyid-c-<version>-<platform>/
   include/handyid.h
   lib/libhandyid.so        # or libhandyid.dylib / handyid.dll
   README.md
+  README.zh-CN.md
 ```
 
 Link with `-L.../lib -lhandyid` (macOS: `-Wl,-rpath,.../lib`). All functions are
@@ -289,6 +349,7 @@ int main(void) {
 - Repository and full docs: https://github.com/FachengG/handyid
 - C++ wrapper: https://github.com/FachengG/handyid/blob/main/bindings/cpp/README.md
 - Format specification: https://github.com/FachengG/handyid/blob/main/DESIGN.md
+- Language guides: [overview](https://github.com/FachengG/handyid/blob/main/bindings/README.md), [C](https://github.com/FachengG/handyid/blob/main/bindings/c/README.md), [C++](https://github.com/FachengG/handyid/blob/main/bindings/cpp/README.md), [Python](https://github.com/FachengG/handyid/blob/main/bindings/python/README.md), [JavaScript/TypeScript](https://github.com/FachengG/handyid/blob/main/bindings/js/README.md), [Java](https://github.com/FachengG/handyid/blob/main/bindings/java/README.md), [C#](https://github.com/FachengG/handyid/blob/main/bindings/csharp/README.md), [CLI](https://github.com/FachengG/handyid/blob/main/bindings/cli/README.md), [WASI](https://github.com/FachengG/handyid/blob/main/bindings/wasi/README.md)
 
 ## License
 

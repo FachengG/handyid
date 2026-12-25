@@ -1,3 +1,5 @@
+English | [简体中文](README.zh-CN.md)
+
 # handyid for C# / .NET
 
 **Short, unambiguous, human-friendly IDs that people can read, write, copy, and re-enter
@@ -17,14 +19,67 @@ collision-free bijection, deterministic output, and no Go toolchain needed at ru
 > delivery, maintenance, or inspection logs often rely on handwritten or copied IDs.
 > `handyid` minimizes human transcription error in these moments.
 
+## Pain points, needs, and practice
+
+Have you ever copied a unique ID by hand? Was it easy to read? Was it too long? Was it
+easy to copy or read wrong?
+
+### Pain points
+
+- **Handwritten field IDs are error-prone.** IoT labels, farm records, takeaway tickets,
+  clothing labels, delivery slips, and maintenance logs are still copied by hand;
+  look-alike glyphs (`0/O`, `1/I/l`, `2/Z`, `6/G`, `8/B`, `9/g`) and case pairs (`K/k`)
+  cause mistakes.
+- **Errors stay unseen.** A mistyped character may still look like a valid code; the
+  mismatch is discovered only later when a device, order, or record cannot be found.
+- **Offline .NET tools.** Desktop, industrial, and handheld .NET applications cannot
+  always reach a database to resolve or validate an ID.
+- **Cross-platform drift.** ID logic implemented separately in .NET and in backend
+  services can diverge, producing codes that do not validate elsewhere.
+
+### Needs
+
+- Short (4-character default), unambiguous, case-sensitive codes.
+- Deterministic, collision-free, reversible code ↔ slot mapping with no database.
+- A lightweight P/Invoke wrapper over the Go-compiled native core, with no third-party
+  dependencies and no Go toolchain at runtime.
+- Clear exceptions that list the allowed alphabet and length range for manual entry.
+- Custom alphabets and length bounds (`1..32`, int64-safe) persisted with stored IDs.
+
+### Practice
+
+- **Provisioning/labeling:** encode the slot with the component seed, print the code, and
+  store the slot + seed + alphabet + length bounds.
+- **Manual entry:** call `Validate` with `trim: true`; catch `HandyIdException` and show
+  its message (including the allowed alphabet) to the operator.
+- **Stable component seeds:** use distinct seeds for devices, orders, plots, and
+  inspections; a wrong-seed code decodes to another slot without error.
+- **Cross-language consistency:** the same seed and format work in Go, Python,
+  JavaScript/TypeScript, Java, C++, C, CLI, and WASI, verified by shared golden vectors.
+
+```csharp
+// Create: slot 1 with seed "42" -> "y4PR" (print on the label).
+string code = Generator.Encode("42", 1);
+
+// Manual entry later: trim, validate, and show allowed characters on errors.
+try
+{
+    ValidationResult checked = Generator.Validate("42", "  y4PR\n", trim: true);
+}
+catch (HandyIdException error)
+{
+    Console.Error.WriteLine(error.Message); // includes the allowed alphabet
+}
+```
+
 ## Requirements
 
 - **.NET 6+** (`HandyId.csproj` targets `net6.0`; tests run with the .NET 8 SDK)
 - Platform C shared library from the matching `handyid-c-*` release zip. It is discovered
   from `HANDYID_LIBRARY`, or `dist/c/<os>-<arch>/` relative to the working directory or
-  application base directory
-- Each release supports major runtimes from the four years before its release date; for
-  older .NET versions, build/adapt from source: https://github.com/FachengG/handyid
+  the application base directory and its parent directories
+- Each release supports .NET 6+; for older .NET versions, build or adapt from source:
+  https://github.com/FachengG/handyid
 
 ## Release zip layout
 
@@ -35,6 +90,7 @@ handyid-csharp-<version>/
   tests/HandyId.Tests.csproj
   tests/Program.cs
   README.md
+  README.zh-CN.md
 ```
 
 Add `HandyID.cs` to your project, or reference `HandyId.csproj`. Also provide the
@@ -256,6 +312,7 @@ foreach (Action run in errors) {
 - Repository and full docs: https://github.com/FachengG/handyid
 - C ABI reference: https://github.com/FachengG/handyid/blob/main/bindings/c/README.md
 - Format specification: https://github.com/FachengG/handyid/blob/main/DESIGN.md
+- Language guides: [overview](https://github.com/FachengG/handyid/blob/main/bindings/README.md), [C](https://github.com/FachengG/handyid/blob/main/bindings/c/README.md), [C++](https://github.com/FachengG/handyid/blob/main/bindings/cpp/README.md), [Python](https://github.com/FachengG/handyid/blob/main/bindings/python/README.md), [JavaScript/TypeScript](https://github.com/FachengG/handyid/blob/main/bindings/js/README.md), [Java](https://github.com/FachengG/handyid/blob/main/bindings/java/README.md), [C#](https://github.com/FachengG/handyid/blob/main/bindings/csharp/README.md), [CLI](https://github.com/FachengG/handyid/blob/main/bindings/cli/README.md), [WASI](https://github.com/FachengG/handyid/blob/main/bindings/wasi/README.md)
 
 ## License
 

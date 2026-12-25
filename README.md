@@ -1,3 +1,5 @@
+English | [简体中文](README.zh-CN.md)
+
 <h1 align="center">handyid</h1>
 
 <p align="center">
@@ -36,10 +38,10 @@ that you can customize.
     </tr>
   </thead>
   <tbody>
-    <tr><td align="center">1001</td><td align="center"><code>9gg9</code></td><td align="center"><code>y4PR</code></td></tr>
-    <tr><td align="center">1002</td><td align="center"><code>1l9g</code></td><td align="center"><code>Hae3</code></td></tr>
-    <tr><td align="center">1003</td><td align="center"><code>0O6b</code></td><td align="center"><code>hr4t</code></td></tr>
-    <tr><td align="center">1004</td><td align="center"><code>KkCc</code></td><td align="center"><code>h7jy</code></td></tr>
+    <tr><td align="center">1001</td><td align="center"><code>9gg9</code></td><td align="center"><code>HnJT</code></td></tr>
+    <tr><td align="center">1002</td><td align="center"><code>1l9g</code></td><td align="center"><code>j5T4</code></td></tr>
+    <tr><td align="center">1003</td><td align="center"><code>0O6b</code></td><td align="center"><code>aRar</code></td></tr>
+    <tr><td align="center">1004</td><td align="center"><code>KkCc</code></td><td align="center"><code>4eey</code></td></tr>
   </tbody>
 </table>
 
@@ -60,6 +62,68 @@ Random strings may contain look-alike glyphs and case pairs (`9gg9`, `1l9g`, `0O
 The primary goal is reducing **Human Transcription Error Rate**. If someone types or
 writes a code by hand, invalid input is rejected with the full allowed alphabet so they
 can spot a misread character; entity lookup provides the second check.
+
+## Pain points, needs, and practice
+
+Have you ever copied a unique ID by hand? Was it easy to read? Was it too long? Was it
+easy to copy or read wrong?
+
+### Pain points
+
+- **Handwritten and copied IDs fail in the field.** Sequential counters and UUIDs are
+  hard to read aloud, write down, and retype. Look-alike glyphs (`0/O`, `1/I/l`, `2/Z`,
+  `6/G`, `8/B`, `9/g`) and case pairs (`K/k`) get confused on labels, tickets, and
+  inspection slips, especially in dim light, gloves, or bad weather.
+- **Mistakes happen before software sees them.** A misread character often produces a
+  code that still looks valid; without immediate feedback the operator only discovers the
+  problem later, when a parcel, device, or record cannot be matched.
+- **Offline and embedded contexts.** Field devices, handheld terminals, and offline
+  delivery or farm tools cannot always reach a database to look up what an ID means.
+- **Multi-language stacks drift.** Web, mobile, backend, and CLI components that
+  reimplement an ID scheme diverge, and a code created by one component cannot be
+  validated by another.
+
+### Needs
+
+- Short codes (4 characters initially) with a look-alike-free, case-sensitive alphabet
+  that can be printed, dictated, and copied safely.
+- Exact, deterministic reversal from code to slot **without a database**, with no
+  collisions within a width.
+- A configurable format (seed, alphabet, length bounds) that is persisted with stored IDs
+  and behaves identically in every language.
+- Validation errors that list the allowed alphabet and length range so manual-entry
+  mistakes are caught immediately.
+- No runtime dependency on a toolchain that deployment environments may lack; the core is
+  compiled Go (library, WASM, or static CLI).
+
+### Practice
+
+- **Labeling and provisioning:** encode the slot with a component-specific seed when the
+  record is created, print the code, and persist the slot, code, seed, alphabet, and
+  length bounds together.
+- **Manual entry:** normalize and validate user input (`trim`/`-trim`); when invalid,
+  show the allowed alphabet and length range from the error instead of a generic failure.
+- **Routing and stability:** use separate stable seeds for separate components (devices,
+  orders, plots, inspections). A code from the wrong seed is not rejected — it decodes to
+  a different slot — so choose seeds carefully and never change them once IDs are stored.
+- **Cross-language workflow:** generate on the server, print on a label, and verify on a
+  handheld terminal or in a browser with another binding; all share the same frozen
+  golden vectors.
+
+A typical Go round trip:
+
+```go
+g := handyid.New("42")              // component seed, kept stable
+code, _ := g.EncodeSlot(1)          // "y4PR" — print on the label
+// Later, at manual entry:
+v, _ := handyid.NewValidator("42")
+normalized, slot, err := v.ValidateInput("  y4PR\n")
+if err != nil { // error text lists the allowed alphabet and length range
+	fmt.Println(err)
+} else {
+	fmt.Println(normalized, slot)   // y4PR 1
+}
+```
 
 ## Install and quick start
 
@@ -149,13 +213,13 @@ examples and rules.
       <td align="center">C / C++</td>
       <td align="center">C compiler; C++17 wrapper</td>
       <td align="center">C shared library + header; per-platform zips</td>
-      <td align="center"><a href="bindings/README.md#c-abi">bindings/README.md</a></td>
+      <td align="center"><a href="bindings/c/README.md">bindings/c/README.md</a>, <a href="bindings/cpp/README.md">bindings/cpp/README.md</a></td>
     </tr>
     <tr>
       <td align="center">Python</td>
       <td align="center">Python 3.8+</td>
       <td align="center">stdlib <code>ctypes</code> binding; platform wheels</td>
-      <td align="center"><a href="bindings/README.md">bindings/README.md</a></td>
+      <td align="center"><a href="bindings/python/README.md">bindings/python/README.md</a></td>
     </tr>
     <tr>
       <td align="center">JavaScript / TypeScript</td>
@@ -167,28 +231,27 @@ examples and rules.
       <td align="center">Java</td>
       <td align="center">JDK 22+ (<code>java.lang.foreign</code>)</td>
       <td align="center"><code>handyid.jar</code> + C shared library</td>
-      <td align="center"><a href="bindings/README.md">bindings/README.md</a></td>
+      <td align="center"><a href="bindings/java/README.md">bindings/java/README.md</a></td>
     </tr>
     <tr>
       <td align="center">C#</td>
       <td align="center">.NET 6+</td>
       <td align="center">P/Invoke source + C shared library</td>
-      <td align="center"><a href="bindings/README.md">bindings/README.md</a></td>
+      <td align="center"><a href="bindings/csharp/README.md">bindings/csharp/README.md</a></td>
     </tr>
     <tr>
       <td align="center">CLI / WASI</td>
       <td align="center">native OS or WASI preview 1</td>
       <td align="center">per-platform binaries; WASI module</td>
-      <td align="center"><a href="bindings/README.md">bindings/README.md</a></td>
+      <td align="center"><a href="bindings/cli/README.md">bindings/cli/README.md</a>, <a href="bindings/wasi/README.md">bindings/wasi/README.md</a></td>
     </tr>
   </tbody>
 </table>
 
 ### Version support policy
 
-Each handyid release supports the major language/runtime versions from the **four years
-before that release date through the release date**. For this release (2026-12-25) that
-means major versions available from late 2022 onward:
+Each handyid release supports the major language/runtime versions listed below (the same
+set is tested in CI where available):
 
 - **Go 1.18 through 1.27+** (every minor release tested in CI)
 - **Python 3.8+** (wheels for current 3.x releases)
@@ -198,8 +261,8 @@ means major versions available from late 2022 onward:
 - **Java JDK 22+** (the binding uses the standard `java.lang.foreign` FFM API; older
   JDKs are not covered by the prebuilt binding)
 
-Versions older than this four-year window are not tested or guaranteed. If you need an
-older runtime version, build from source or adapt the binding yourself — the format and
+Versions older than these minimums are not tested or guaranteed. If you need an older
+runtime version, build from source or adapt the binding yourself — the format and
 golden vectors are documented in [DESIGN.md](DESIGN.md) and
 [testdata/format_v1_vectors.json](testdata/format_v1_vectors.json).
 

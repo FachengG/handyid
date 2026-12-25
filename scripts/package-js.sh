@@ -9,7 +9,7 @@ STAGE="dist/npm/package"
 rm -rf "$STAGE"
 rm -f dist/npm/*.tgz
 mkdir -p "$STAGE"
-cp bindings/js/handyid.mjs bindings/js/handyid.d.ts bindings/js/README.md "$STAGE/"
+cp bindings/js/handyid.mjs bindings/js/handyid.d.ts bindings/js/README.md bindings/js/README.zh-CN.md "$STAGE/"
 cp dist/wasm/handyid-js.wasm dist/wasm/wasm_exec.js "$STAGE/"
 cat > "$STAGE/package.json" <<JSON
 {
@@ -40,7 +40,8 @@ cat > "$STAGE/package.json" <<JSON
     "handyid.d.ts",
     "handyid-js.wasm",
     "wasm_exec.js",
-    "README.md"
+    "README.md",
+    "README.zh-CN.md"
   ],
   "engines": {
     "node": ">=18"
