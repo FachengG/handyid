@@ -5,6 +5,18 @@ All notable changes to `handyid` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.4] - 2026-12-25
+
+### Added
+
+- A "Contact" section in the English and Chinese root READMEs linking to the
+  maintainer's LinkedIn profile and the GitHub issue tracker.
+
+### Changed
+
+- Removed the LinkedIn contact line from `SECURITY.md`.
+- Updated CLI/WASI version examples to `v1.0.4`.
+
 ## [1.0.3] - 2026-12-25
 
 ### Added

@@ -113,7 +113,7 @@ handyid normalize -code ' 57DF '
 # {"code":"57DF","ok":true}
 
 handyid version
-# {"build_version":"v1.0.3","format_version":1,"go_version":"go1.27.x","name":"handyid"}
+# {"build_version":"v1.0.4","format_version":1,"go_version":"go1.27.x","name":"handyid"}
 ```
 
 自定义字母表和长度范围的用法与 Go API 相同：

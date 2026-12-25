@@ -138,7 +138,7 @@ wasmtime handyid-wasi.wasm decode -seed 42 -code 4R -min-length 2 -max-length 4
 # {"code":"4R","ok":true,"slot":1,"slot_text":"1"}
 
 wasmtime handyid-wasi.wasm version
-# {"build_version":"v1.0.3","format_version":1,"go_version":"go1.27.x","name":"handyid"}
+# {"build_version":"v1.0.4","format_version":1,"go_version":"go1.27.x","name":"handyid"}
 ```
 
 ### 错误与退出码

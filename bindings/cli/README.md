@@ -121,7 +121,7 @@ handyid normalize -code ' 57DF '
 # {"code":"57DF","ok":true}
 
 handyid version
-# {"build_version":"v1.0.3","format_version":1,"go_version":"go1.27.x","name":"handyid"}
+# {"build_version":"v1.0.4","format_version":1,"go_version":"go1.27.x","name":"handyid"}
 ```
 
 Custom alphabet and length bounds work the same way as the Go API:

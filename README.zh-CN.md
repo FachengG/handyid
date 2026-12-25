@@ -321,3 +321,10 @@ PyPI 发布优先使用 `PYPI_API_TOKEN`，未设置时回退到 PyPI Trusted Pu
 ## 许可证
 
 MIT 许可证。参见 [LICENSE](LICENSE)。版权所有 (c) 2026 Facheng Guo。
+
+## 联系方式
+
+由 **Facheng Guo** 创建并维护。
+
+- LinkedIn：[linkedin.com/in/fachengguo](https://www.linkedin.com/in/fachengguo/)
+- 问题反馈与功能请求：[GitHub Issues](https://github.com/FachengG/handyid/issues)

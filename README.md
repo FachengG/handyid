@@ -343,3 +343,10 @@ npm mirror).
 ## License
 
 MIT License. See [LICENSE](LICENSE). Copyright (c) 2026 Facheng Guo.
+
+## Contact
+
+Created and maintained by **Facheng Guo**.
+
+- LinkedIn: [linkedin.com/in/fachengguo](https://www.linkedin.com/in/fachengguo/)
+- Issues and feature requests: [GitHub Issues](https://github.com/FachengG/handyid/issues)

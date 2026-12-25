@@ -19,9 +19,6 @@ You will receive an acknowledgement as soon as the report is reviewed. Valid rep
 are triaged, fixed, and coordinated for disclosure; credit is given when appropriate and
 requested.
 
-For non-sensitive questions, the maintainer (Facheng Guo) is publicly reachable on
-LinkedIn: <https://www.linkedin.com/in/fachengguo/>.
-
 ## Supported versions
 
 <table align="center">
