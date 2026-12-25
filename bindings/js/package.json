@@ -16,7 +16,8 @@
   "files": [
     "handyid.mjs",
     "handyid.d.ts",
-    "README.md"
+    "README.md",
+    "README.zh-CN.md"
   ],
   "engines": {
     "node": ">=18"

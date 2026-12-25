@@ -1,3 +1,5 @@
+English | [简体中文](README.zh-CN.md)
+
 # handyid for C++
 
 **Short, unambiguous, human-friendly IDs that people can read, write, copy, and re-enter
@@ -14,14 +16,64 @@ outdoor delivery and inspection slips, maintenance logs.
 > delivery, maintenance, or inspection logs often rely on handwritten or copied IDs.
 > `handyid` minimizes human transcription error in these moments.
 
+## Pain points, needs, and practice
+
+Have you ever copied a unique ID by hand? Was it easy to read? Was it too long? Was it
+easy to copy or read wrong?
+
+### Pain points
+
+- **Misread handwritten IDs.** IoT device labels, farm equipment, takeaway tickets,
+  clothing labels, and delivery/inspection slips carry IDs that are copied and retyped by
+  people; `0/O`, `1/I/l`, `2/Z`, `6/G`, `8/B`, `9/g`, and case pairs like `K/k` are easy
+  to confuse.
+- **Silent interpretation errors.** A mistyped character can still produce a
+  well-formed code that decodes to the wrong slot.
+- **Offline C++ applications.** Embedded, desktop, and handheld C++ tools cannot always
+  query a database to interpret or validate an ID.
+- **Duplicated logic across teams.** Reimplementing ID encoding in C++ and in backend
+  services causes the two sides to disagree.
+
+### Needs
+
+- Short (4-character default), unambiguous, case-sensitive codes printed cleanly.
+- Deterministic, collision-free, reversible code ↔ slot mapping without a database.
+- A header-only C++17 wrapper over the tested Go-compiled C core, with clear exceptions
+  that include the allowed alphabet and length range for manual-entry hints.
+- Custom alphabets and length bounds (`1..32`, int64-safe) persisted with stored IDs and
+  shared with every other language binding.
+
+### Practice
+
+- **Provisioning/labeling:** encode the slot with the component seed, print the code, and
+  persist the slot + seed + alphabet + length bounds.
+- **Manual entry:** normalize with trim enabled and call `validate`; catch `handyid::Error`
+  and display `what()` (which lists allowed characters) so the operator can fix typos.
+- **Keep seeds per component:** devices, orders, plots, and inspections should use
+  separate stable seeds; wrong-seed codes are not rejected but decode to another slot.
+- **Cross-language consistency:** the same seed and format work in Go, Python,
+  JavaScript/TypeScript, Java, C#, C, CLI, and WASI, verified by shared golden vectors.
+
+```cpp
+// Create: slot 1 with seed "42" -> "y4PR" (print on the label).
+handyid::Generator g("42");
+std::string code = g.encode(1);
+
+// Manual entry later: trim, validate, and show the allowed alphabet on errors.
+try {
+    auto checked = g.validate("  y4PR\n", true); // code "y4PR", slot 1
+} catch (const handyid::Error& error) {
+    std::cerr << error.what() << "\n";           // lists allowed characters
+}
+```
+
 ## Requirements
 
 - C++17 compiler
 - `handyid.h` and the platform C shared library (`libhandyid.so` / `libhandyid.dylib` /
   `handyid.dll`), both available in the C release zip
 - Supported: Linux amd64/arm64, macOS arm64/x86_64, Windows amd64; each release supports
-  major platforms/compilers from the four years before its release date (older targets
-  can build from source)
+  these platforms/compilers (older targets can build from source)
 
 ## Release zip layout
 
@@ -31,6 +83,7 @@ handyid-cpp-<version>/
   c/handyid.h
   example.cpp
   README.md
+  README.zh-CN.md
 ```
 
 `handyid.hpp` includes `../c/handyid.h`, so keep the `cpp/` and `c/` directories together.
@@ -233,6 +286,7 @@ int main() {
 - Repository and full docs: https://github.com/FachengG/handyid
 - C ABI reference: https://github.com/FachengG/handyid/blob/main/bindings/c/README.md
 - Format specification: https://github.com/FachengG/handyid/blob/main/DESIGN.md
+- Language guides: [overview](https://github.com/FachengG/handyid/blob/main/bindings/README.md), [C](https://github.com/FachengG/handyid/blob/main/bindings/c/README.md), [C++](https://github.com/FachengG/handyid/blob/main/bindings/cpp/README.md), [Python](https://github.com/FachengG/handyid/blob/main/bindings/python/README.md), [JavaScript/TypeScript](https://github.com/FachengG/handyid/blob/main/bindings/js/README.md), [Java](https://github.com/FachengG/handyid/blob/main/bindings/java/README.md), [C#](https://github.com/FachengG/handyid/blob/main/bindings/csharp/README.md), [CLI](https://github.com/FachengG/handyid/blob/main/bindings/cli/README.md), [WASI](https://github.com/FachengG/handyid/blob/main/bindings/wasi/README.md)
 
 ## License
 

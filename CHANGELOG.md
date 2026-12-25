@@ -5,6 +5,31 @@ All notable changes to `handyid` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.3] - 2026-12-25
+
+### Added
+
+- Chinese (`README.zh-CN.md`) editions of the root README, `bindings/README.md`, and
+  every language README (C, C++, C#, Java, JavaScript/TypeScript, Python, CLI, WASI).
+  English remains the default and each pair links to the other at the top; language
+  guides also link to all other language guides in both languages.
+- A "Pain points, needs, and practice" section in every README (English and Chinese),
+  opening with the handwritten-ID questions and covering field transcription pain,
+  requirements, and practical label/validate workflows per language.
+- Release zip packages and the npm package now include both the English and Chinese
+  README for each language.
+
+### Changed
+
+- CLI/WASI `version` examples in the docs show `v1.0.3`; corrected the Python README's
+  `validate` example reference and the Python capacity description in
+  `bindings/README.md`.
+- Proofreading fixes across the docs: root comparison-table codes now match slots
+  1001–1004 (`HnJT`, `j5T4`, `aRar`, `4eey`), version-support policy and CI/release
+  matrix descriptions match the workflows, CLI synopses include `-min-length`/
+  `-max-length` and list `invalid_length`, PyPI OIDC fallback is documented correctly
+  for both languages, and README wording/link lists were polished.
+
 ## [1.0.2] - 2026-12-25
 
 ### Added

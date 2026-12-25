@@ -1,0 +1,345 @@
+[English](README.md) | 简体中文
+
+# handyid for C
+
+**简短、无歧义、便于人工识别的 ID，让人们阅读、书写、复制和重新录入时更少出错。**
+
+`handyid` 是面向手写工作流的确定性、可逆标识符生成器（物联网标签、农场记录、外卖小票、
+服装标签、户外配送与巡检单、维护记录）。编码默认从 4 个字符开始，避开易混淆字形，
+无需数据库即可映射回槽位。
+
+C 共享库内嵌 **Go 编译的原生核心**：Feistel 置换、SHA-256 字母表洗牌、校验和逆运算
+都以编译后的机器码运行。使用方不需要 Go 工具链或运行时——只需要一个小的自包含共享库
+和一个纯 C 头文件。
+
+> **专为有人参与的工作流而设计：** 现场贴标的物联网设备、外卖和餐饮配送订单小票、
+> 农田地块与设备、服装标签，以及户外配送、维护或巡检记录，往往依赖手写或转抄的 ID。
+> `handyid` 致力于减少这些环节中的人工转录错误。
+
+## 痛点、需求与实践
+
+你抄写过唯一 ID 吗？它们好读吗？是不是太长了？容易抄错/读错？
+
+### 痛点
+
+- **现场标签容易看错。** 物联网设备标签、农场设备、外卖小票、服装标签以及配送或巡检单
+  都需要人工书写、朗读和重新录入；`0/O`、`1/I/l`、`2/Z`、`6/G`、`8/B`、`9/g` 和
+  `K/k` 在光线不足、戴手套或潮湿天气下很容易混淆。
+- **静默错误。** 打错一个字符后的编码可能看起来仍然合法；往往要等到设备、订单或巡检
+  记录对不上时才发现错误。
+- **现场没有数据库。** 嵌入式控制器、手持终端和离线设备需要在无网络访问的情况下完成
+  解码/校验。
+- **反馈不清晰。** 如果没有允许的字母表和长度范围，工作人员无法判断是看错了编码，
+  还是编码本身无效。
+
+### 需求
+
+- 简短（默认 4 个字符）、无歧义、区分大小写的编码，能清晰打印在标签和小票上。
+- 确定性、无冲突、可逆的编码/解码，无运行时依赖，库也不做动态内存分配。
+- 一个小型共享库 + 头文件，内嵌 Go 编译的核心，可从纯 C 使用（也可供 C++/Rust 及其他
+  FFI 调用方使用），返回状态码以及用于手工录入提示的已配置字母表。
+- 自定义字母表和长度范围（`1..32`，int64 安全），并与存储的 ID 一起持久化。
+
+### 实践
+
+- **开局/贴标：** 使用组件的种子对槽位编码，打印编码，并保存槽位 + 种子 + 字母表 +
+  长度范围。
+- **手持终端/手工录入：** 调用 `handyid_validate` 并启用 `trim`；遇到
+  `HANDYID_ERR_INVALID_CODE` 时显示所配置的字母表和允许的长度范围，让操作员发现看错
+  的字符。
+- **离线使用：** 将 `libhandyid` 随固件/应用一起分发；所有调用都是无状态且线程安全的。
+- **跨语言一致性：** 相同的种子和格式可在 Go、Python、JavaScript/TypeScript、Java、
+  C#、C++、CLI 和 WASI 中工作，并由共享的黄金测试向量验证。
+
+```c
+/* 创建：种子 "42"、槽位 1 -> "y4PR"（打印到标签上）。 */
+char code[32];
+handyid_encode("42", 1, code, sizeof(code));
+
+/* 之后手工录入：去除空白、校验，并把错误原因告诉操作员。 */
+char normalized[32];
+long long slot = 0;
+if (handyid_validate("42", "  y4PR\n", 1, &slot, normalized, sizeof(normalized)) == HANDYID_OK) {
+    printf("%s -> slot %lld\n", normalized, slot);
+} else {
+    char alphabet[64];
+    handyid_base_alphabet(alphabet, sizeof(alphabet));
+    fprintf(stderr, "Invalid code. Allowed characters: %s (length 4..12)\n", alphabet);
+}
+```
+
+## 支持的平台与工具链
+
+- C11 编译器（头文件兼容 C++17）
+- 共享库 zip 包：Linux amd64/arm64、macOS arm64/x86_64、Windows amd64
+- 头文件：`handyid.h`（正确使用 const 的函数原型、`extern "C"` 保护）
+- 每个版本支持上面列出的平台/编译器；更旧的目标可从源码构建：
+  https://github.com/FachengG/handyid
+
+## 使用该库
+
+发布 zip 包包含：
+
+```text
+handyid-c-<version>-<platform>/
+  include/handyid.h
+  lib/libhandyid.so        # 或 libhandyid.dylib / handyid.dll
+  README.md
+  README.zh-CN.md
+```
+
+链接时使用 `-L.../lib -lhandyid`（macOS：`-Wl,-rpath,.../lib`）。所有函数都是无状态、
+线程安全的，并使用调用方提供的缓冲区；库从不返回需要释放的内存。
+
+```c
+#include <stdio.h>
+#include "handyid.h"
+
+int main(void) {
+    char code[64];
+    char normalized[64];
+    long long slot = 0;
+
+    if (handyid_encode("42", 1, code, sizeof(code)) == HANDYID_OK) {
+        printf("slot 1 -> %s\n", code); /* slot 1 -> y4PR */
+    }
+    if (handyid_decode("42", "y4PR", &slot) == HANDYID_OK) {
+        printf("y4PR -> slot %lld\n", slot); /* y4PR -> slot 1 */
+    }
+    if (handyid_validate("42", "  y4PR\n", 1, &slot, normalized, sizeof(normalized)) == HANDYID_OK) {
+        printf("validated %s -> slot %lld\n", normalized, slot); /* validated y4PR -> slot 1 */
+    }
+    return 0;
+}
+```
+
+## 特性
+
+- **人工错误优先的默认值**——字母表 `3457DFHJPRTaefhjnrty`（20 个字符）排除
+  `0/O/o`、`1/I/i/L/l`、`2/Z/z`、`6/G/b`、`8/B`、`9/g`、`S/s`、`U/u`、`V/v`、`K/k`；
+  区分大小写；手工录入错误时可以向用户展示允许的字母表。
+- **确定且无冲突**——每个宽度段内都是双射；无运行时随机数、无盐值、无冲突重试；
+  可精确还原为从 1 开始的槽位。
+- **可定制**——通过 `*_with_options` 使用自定义可打印 ASCII 字母表和自定义长度范围
+  （`1..32`，int64 安全）。
+- **无状态且跨语言兼容**——已通过冻结的黄金测试向量
+  （`testdata/format_v1_vectors.json`）验证，与 Go、Python、JS/TS、Java、C#、C++、CLI
+  和 WASI 共享同一格式。
+
+## API 概览
+
+<table align="center">
+  <thead>
+    <tr>
+      <th align="center">函数</th>
+      <th align="center">用途</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="center"><code>int handyid_encode(seed, slot, out, out_len)</code></td>
+      <td align="center">使用默认字母表/长度将槽位编码写入 <code>out</code>（需要 &gt;= 13 字节；建议 64）。</td>
+    </tr>
+    <tr>
+      <td align="center"><code>int handyid_encode_with_alphabet(seed, alphabet, slot, out, out_len)</code></td>
+      <td align="center">同上，可选用自定义字母表（<code>NULL</code>/<code>&quot;&quot;</code> 表示默认）。</td>
+    </tr>
+    <tr>
+      <td align="center"><code>int handyid_encode_with_options(seed, alphabet, min_length, max_length, slot, out, out_len)</code></td>
+      <td align="center">同上，可选用自定义字母表和长度范围（<code>0</code> 选择默认值 4/12；缓冲区需要 <code>max_length + 1</code>，最多 33）。</td>
+    </tr>
+    <tr>
+      <td align="center"><code>int handyid_decode(seed, code, slot_out)</code></td>
+      <td align="center">精确反向查找（不裁剪空白）。</td>
+    </tr>
+    <tr>
+      <td align="center"><code>int handyid_decode_with_alphabet(seed, alphabet, code, slot_out)</code></td>
+      <td align="center">使用可选自定义字母表反向查找。</td>
+    </tr>
+    <tr>
+      <td align="center"><code>int handyid_decode_with_options(seed, alphabet, min_length, max_length, code, slot_out)</code></td>
+      <td align="center">使用可选自定义字母表和长度范围反向查找。</td>
+    </tr>
+    <tr>
+      <td align="center"><code>int handyid_validate(seed, input, trim, slot_out, normalized_out, normalized_len)</code></td>
+      <td align="center">校验并反向查找；非零 <code>trim</code> 会先去除首尾空白。</td>
+    </tr>
+    <tr>
+      <td align="center"><code>int handyid_validate_with_alphabet(...)</code> / <code>handyid_validate_with_options(...)</code></td>
+      <td align="center">同上，可选用自定义字母表 / 长度范围。</td>
+    </tr>
+    <tr>
+      <td align="center"><code>int handyid_normalize(input, out, out_len)</code></td>
+      <td align="center">仅去除首尾空白；保留大小写。</td>
+    </tr>
+    <tr>
+      <td align="center"><code>int handyid_valid_code(code)</code></td>
+      <td align="center">按默认字母表进行格式级 1/0 检查。</td>
+    </tr>
+    <tr>
+      <td align="center"><code>int handyid_validate_seed(seed)</code></td>
+      <td align="center">种子包含非空白字符时为 1，否则为 0。</td>
+    </tr>
+    <tr>
+      <td align="center"><code>int handyid_alphabet(seed, out, out_len)</code> / <code>handyid_shuffled_alphabet(seed, alphabet, out, out_len)</code> / <code>handyid_shuffled_alphabet_with_options(...)</code></td>
+      <td align="center">洗牌后的字母表；缓冲区 &gt;= <code>len(alphabet)+1</code>（最多 95 字节；建议 128）。</td>
+    </tr>
+    <tr>
+      <td align="center"><code>long long handyid_total_slots(void)</code></td>
+      <td align="center">默认容量 <code>4311578947360000</code>。</td>
+    </tr>
+    <tr>
+      <td align="center"><code>int handyid_total_slots_for_alphabet(alphabet, total_out)</code> / <code>handyid_total_slots_for_options(alphabet, min_length, max_length, total_out)</code></td>
+      <td align="center">计算某配置的容量。</td>
+    </tr>
+    <tr>
+      <td align="center"><code>int handyid_format_version(void)</code>, <code>handyid_min_length()</code>, <code>handyid_max_length()</code></td>
+      <td align="center">返回 <code>1</code>、<code>4</code>、<code>12</code>。</td>
+    </tr>
+    <tr>
+      <td align="center"><code>int handyid_base_alphabet(out, out_len)</code></td>
+      <td align="center">写入 <code>3457DFHJPRTaefhjnrty</code>。</td>
+    </tr>
+  </tbody>
+</table>
+
+状态码：`HANDYID_OK` (0)、`HANDYID_ERR_INVALID_SEED` (-1)、
+`HANDYID_ERR_EXHAUSTED` (-2)、`HANDYID_ERR_INVALID_CODE` (-3)、
+`HANDYID_ERR_BUFFER_TOO_SMALL` (-4)、`HANDYID_ERR_INTERNAL` (-5)、
+`HANDYID_ERR_INVALID_ALPHABET` (-6)、`HANDYID_ERR_INVALID_LENGTH` (-7)。
+
+## 自定义字母表与长度示例
+
+```c
+char out[64];
+long long slot = 0, total = 0;
+
+/* 默认：种子 42，槽位 42 -> "JaD3"，洗牌后字母表 n7RehD3arPTFt54fyHjJ */
+handyid_encode("42", 42, out, sizeof(out));
+
+/* 十六进制字母表：槽位 42 -> "3137"；最后一个槽位 -> "C52F865344E6" */
+handyid_encode_with_alphabet("42", "0123456789ABCDEF", 42, out, sizeof(out));
+handyid_total_slots_for_alphabet("0123456789ABCDEF", &total); /* 300239975153664 */
+
+/* 默认字母表，长度 2..4：槽位 1 -> "4R"，槽位 42 -> "54"，
+   槽位 401 -> "43R"，最后一个槽位 -> "fDjP"；total = 168400 */
+handyid_encode_with_options("42", NULL, 2, 4, 42, out, sizeof(out));
+handyid_total_slots_for_options(NULL, 2, 4, &total);
+
+/* 十六进制 + 长度 2..4：槽位 42 -> "DC"，最后一个槽位 -> "86E6"；total = 69888 */
+handyid_encode_with_options("42", "0123456789ABCDEF", 2, 4, 42, out, sizeof(out));
+handyid_total_slots_for_options("0123456789ABCDEF", 2, 4, &total);
+
+/* 二进制字母表：槽位 42 -> "11111"；长度 2..4 时槽位 1 -> "00"，最后一个 -> "0101" */
+handyid_encode_with_alphabet("42", "01", 42, out, sizeof(out));
+handyid_encode_with_options("42", "01", 2, 4, 1, out, sizeof(out));
+
+/* 错误：非法字母表 "aab" -> -6；最小 5 > 最大 3 -> -7 */
+```
+
+错误的种子不会被检测出来——另一个种子的格式合法编码会解码为不同的槽位。请按组件上下文
+路由编码，并保持种子稳定。种子 + 字母表 + 长度范围共同构成部署格式；请将它们与存储的
+ID 一起持久化。
+
+## 完整 API 示例（所有导出的 C 函数）
+
+```c
+#include <stdio.h>
+#include "handyid.h"
+
+int main(void) {
+    char buf[128];
+    char code[64];
+    char normalized[64];
+    long long slot = 0;
+    long long total = 0;
+
+    /* 版本 / 格式常量 */
+    printf("%d %d %d %lld\n",
+           handyid_format_version(), /* 1 */
+           handyid_min_length(),     /* 4 */
+           handyid_max_length(),     /* 12 */
+           handyid_total_slots());   /* 4311578947360000 */
+
+    /* 字母表 */
+    handyid_base_alphabet(buf, sizeof(buf));          /* 3457DFHJPRTaefhjnrty */
+    handyid_alphabet("42", buf, sizeof(buf));         /* n7RehD3arPTFt54fyHjJ */
+    handyid_shuffled_alphabet("42", "0123456789ABCDEF", buf, sizeof(buf));
+    /* 46213DCBA87590EF */
+    handyid_shuffled_alphabet_with_options("42", NULL, 2, 4, buf, sizeof(buf));
+    /* n7RehD3arPTFt54fyHjJ */
+
+    /* 编码：默认、自定义字母表、自定义长度、组合 */
+    handyid_encode("42", 1, code, sizeof(code));       /* y4PR */
+    handyid_encode("42", 42, code, sizeof(code));      /* JaD3 */
+    handyid_encode_with_alphabet("42", "0123456789ABCDEF", 42, code, sizeof(code));
+    /* 3137 */
+    handyid_encode_with_options("42", NULL, 2, 4, 401, code, sizeof(code));
+    /* 43R */
+    handyid_encode_with_options("42", "0123456789ABCDEF", 2, 4, 42, code, sizeof(code));
+    /* DC */
+    handyid_encode_with_options("42", "01", 2, 4, 1, code, sizeof(code));
+    /* 00 */
+
+    /* 解码 / 还原原始槽位 */
+    handyid_decode("42", "y4PR", &slot);               /* slot = 1 */
+    handyid_decode_with_alphabet("42", "0123456789ABCDEF", "3137", &slot);
+    /* slot = 42 */
+    handyid_decode_with_options("42", NULL, 2, 4, "43R", &slot);
+    /* slot = 401 */
+    handyid_decode_with_options("42", "0123456789ABCDEF", 2, 4, "DC", &slot);
+    /* slot = 42 */
+
+    /* 校验 + 裁剪 + 反向查找（默认、自定义字母表、自定义长度） */
+    handyid_validate("42", "  y4PR\n", 1, &slot, normalized, sizeof(normalized));
+    /* normalized="y4PR", slot=1 */
+    handyid_validate_with_alphabet("42", "0123456789ABCDEF", " 3137 ", 1, &slot,
+                                   normalized, sizeof(normalized));
+    /* normalized="3137", slot=42 */
+    handyid_validate_with_options("42", NULL, 2, 4, "  4R ", 1, &slot,
+                                  normalized, sizeof(normalized));
+    /* normalized="4R", slot=1 */
+    handyid_validate_with_options("42", "0123456789ABCDEF", 2, 4, " EBC ", 1, &slot,
+                                  normalized, sizeof(normalized));
+    /* normalized="EBC", slot=257 */
+
+    /* 规范化、种子校验与格式校验 */
+    handyid_normalize(" 57DF\n", buf, sizeof(buf));   /* 57DF */
+    handyid_validate_seed("42");                       /* 1（合法） */
+    handyid_validate_seed("   ");                      /* 0（非法） */
+    handyid_valid_code("y4PR");                        /* 1 */
+    handyid_valid_code("579d");                        /* 0 */
+
+    /* 容量 */
+    handyid_total_slots_for_alphabet("0123456789ABCDEF", &total);
+    /* 300239975153664 */
+    handyid_total_slots_for_options(NULL, 2, 4, &total);
+    /* 168400 */
+    handyid_total_slots_for_options("0123456789ABCDEF", 2, 4, &total);
+    /* 69888 */
+
+    /* 错误状态：-1 invalid_seed、-2 exhausted、-3 invalid_code、
+       -4 buffer_too_small、-6 invalid_alphabet、-7 invalid_length */
+    printf("%d %d %d %d %d\n",
+           handyid_encode("", 1, code, sizeof(code)),              /* -1 */
+           handyid_encode("42", 0, code, sizeof(code)),            /* -2 */
+           handyid_validate("42", "579d", 0, &slot, NULL, 0),      /* -3 */
+           handyid_encode("42", 1, code, 2),                       /* -4 */
+           handyid_encode_with_options("42", "0123456789ABCDEF", 5, 3, 1,
+                                       code, sizeof(code)));       /* -7 */
+    handyid_encode_with_alphabet("42", "aab", 1, code, sizeof(code)); /* -6 */
+    return 0;
+}
+```
+
+
+## 链接
+
+- 仓库与完整文档：https://github.com/FachengG/handyid
+- C++ 封装：https://github.com/FachengG/handyid/blob/main/bindings/cpp/README.zh-CN.md
+- 格式规范：https://github.com/FachengG/handyid/blob/main/DESIGN.md
+- 其他语言指南：[总览](https://github.com/FachengG/handyid/blob/main/bindings/README.zh-CN.md)、[C](https://github.com/FachengG/handyid/blob/main/bindings/c/README.zh-CN.md)、[C++](https://github.com/FachengG/handyid/blob/main/bindings/cpp/README.zh-CN.md)、[Python](https://github.com/FachengG/handyid/blob/main/bindings/python/README.zh-CN.md)、[JavaScript/TypeScript](https://github.com/FachengG/handyid/blob/main/bindings/js/README.zh-CN.md)、[Java](https://github.com/FachengG/handyid/blob/main/bindings/java/README.zh-CN.md)、[C#](https://github.com/FachengG/handyid/blob/main/bindings/csharp/README.zh-CN.md)、[CLI](https://github.com/FachengG/handyid/blob/main/bindings/cli/README.zh-CN.md)、[WASI](https://github.com/FachengG/handyid/blob/main/bindings/wasi/README.zh-CN.md)
+
+## 许可证
+
+MIT 许可证。版权所有 (c) 2026 Facheng Guo。

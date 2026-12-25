@@ -91,6 +91,8 @@ def main() -> None:
             )),
             (f"{stem}/README.md", repo_doc("bindings/cli/README.md",
                 f"handyid CLI {version} ({platform})", "See README.txt for quick usage.")),
+            (f"{stem}/README.zh-CN.md", repo_doc("bindings/cli/README.zh-CN.md",
+                f"handyid CLI {version} ({platform})", "See README.txt for quick usage.")),
         ])
         created.append(package)
 
@@ -123,6 +125,8 @@ def main() -> None:
             entries.append((f"{stem}/include/handyid.h", header))
         entries.append((f"{stem}/README.md", repo_doc("bindings/c/README.md",
             f"handyid C library {version} ({platform})", "Link against lib/ and include include/handyid.h.")))
+        entries.append((f"{stem}/README.zh-CN.md", repo_doc("bindings/c/README.zh-CN.md",
+            f"handyid C library {version} ({platform})", "Link against lib/ and include include/handyid.h.")))
         example = REPO_ROOT / "bindings" / "c" / "example.c"
         if example.is_file():
             entries.append((f"{stem}/example.c", example))
@@ -143,13 +147,15 @@ def main() -> None:
             )),
             (f"{stem}/README.md", repo_doc("bindings/java/README.md",
                 f"handyid Java {version}", "Requires JDK 22+ and the platform C shared library.")),
+            (f"{stem}/README.zh-CN.md", repo_doc("bindings/java/README.zh-CN.md",
+                f"handyid Java {version}", "Requires JDK 22+ and the platform C shared library.")),
         ])
         created.append(package)
     else:
         print("warning: missing handyid.jar", file=sys.stderr)
 
     # JavaScript/TypeScript + WASM bundle (package directory is npm-installable).
-    js_files = ["handyid.mjs", "handyid.d.ts", "handyid-js.wasm", "wasm_exec.js", "package.json", "README.md"]
+    js_files = ["handyid.mjs", "handyid.d.ts", "handyid-js.wasm", "wasm_exec.js", "package.json", "README.md", "README.zh-CN.md"]
     js_dir = None
     mjs = find_one(artifacts, "handyid.mjs")
     if mjs is not None:
@@ -189,6 +195,8 @@ def main() -> None:
             )),
             (f"{stem}/README.md", repo_doc("bindings/wasi/README.md",
                 f"handyid WASI CLI {version}", "Run with a WASI preview 1 runtime.")),
+            (f"{stem}/README.zh-CN.md", repo_doc("bindings/wasi/README.zh-CN.md",
+                f"handyid WASI CLI {version}", "Run with a WASI preview 1 runtime.")),
         ])
         created.append(package)
     else:
@@ -211,6 +219,9 @@ def main() -> None:
         python_readme = Path(__file__).resolve().parent.parent / "bindings" / "python" / "README.md"
         if python_readme.is_file():
             entries.append((f"{stem}/README.md", python_readme))
+        python_readme_zh = python_readme.with_name("README.zh-CN.md")
+        if python_readme_zh.is_file():
+            entries.append((f"{stem}/README.zh-CN.md", python_readme_zh))
         write_zip(package, entries)
         created.append(package)
 
@@ -227,6 +238,8 @@ def main() -> None:
             )),
             (f"{stem}/README.md", repo_doc("bindings/js/README.md",
                 f"handyid npm package {version}", f"Install with: npm install ./{tarball.name}")),
+            (f"{stem}/README.zh-CN.md", repo_doc("bindings/js/README.zh-CN.md",
+                f"handyid npm package {version}", f"Install with: npm install ./{tarball.name}")),
         ])
         created.append(package)
     else:
@@ -238,6 +251,7 @@ def main() -> None:
         "c/handyid.h": REPO_ROOT / "bindings" / "c" / "handyid.h",
         "example.cpp": REPO_ROOT / "bindings" / "cpp" / "example.cpp",
         "README.md": REPO_ROOT / "bindings" / "cpp" / "README.md",
+        "README.zh-CN.md": REPO_ROOT / "bindings" / "cpp" / "README.zh-CN.md",
     }
     if all(path.is_file() for path in cpp_files.values()):
         stem = f"handyid-cpp-{version}"
@@ -252,6 +266,7 @@ def main() -> None:
         "tests/HandyId.Tests.csproj": REPO_ROOT / "bindings" / "csharp" / "tests" / "HandyId.Tests.csproj",
         "tests/Program.cs": REPO_ROOT / "bindings" / "csharp" / "tests" / "Program.cs",
         "README.md": REPO_ROOT / "bindings" / "csharp" / "README.md",
+        "README.zh-CN.md": REPO_ROOT / "bindings" / "csharp" / "README.zh-CN.md",
     }
     if all(path.is_file() for path in csharp_files.values()):
         stem = f"handyid-csharp-{version}"

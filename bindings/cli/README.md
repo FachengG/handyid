@@ -1,3 +1,5 @@
+English | [简体中文](README.zh-CN.md)
+
 # handyid CLI
 
 **Short, unambiguous, human-friendly IDs that people can read, write, copy, and re-enter
@@ -12,12 +14,65 @@ platform, run the binary, and parse one JSON object per call.
 > delivery, maintenance, or inspection logs often rely on handwritten or copied IDs.
 > `handyid` minimizes human transcription error in these moments.
 
+## Pain points, needs, and practice
+
+Have you ever copied a unique ID by hand? Was it easy to read? Was it too long? Was it
+easy to copy or read wrong?
+
+### Pain points
+
+- **Handwritten IDs get misread.** IoT tags, takeaway tickets, farm equipment, clothing
+  labels, and delivery or inspection slips carry IDs copied by people; `0/O`, `1/I/l`,
+  `2/Z`, `6/G`, `8/B`, `9/g`, and case pairs (`K/k`) are easily confused.
+- **Silent mismatches.** A mistyped character can produce a plausible-looking code that
+  decodes to another slot, discovered only when a device, order, or record cannot be
+  matched.
+- **No database in the field.** Field scripts, kiosks, and offline terminals cannot
+  always resolve an ID via network lookup.
+- **Polyglot operations.** Shell scripts, legacy tools, and services in different
+  languages need one consistent format without adding language bindings everywhere.
+
+### Needs
+
+- Short (4-character default), unambiguous, case-sensitive codes.
+- Deterministic, collision-free, reversible code ↔ slot mapping with no database.
+- A static single-binary CLI with JSON output, no runtime or shared-library dependency,
+  usable from any language via subprocess.
+- Validation that trims surrounding whitespace, preserves case, and reports the allowed
+  alphabet and length range.
+- Custom alphabets and length bounds (`1..32`, int64-safe) persisted with stored IDs.
+
+### Practice
+
+- **Provisioning/labeling:** encode the slot with the component seed, print the code, and
+  store the slot + seed + alphabet + length bounds.
+- **Manual entry:** run `validate -trim`; when `invalid_code` is returned, display the
+  message (with allowed characters and length range) to the operator.
+- **Scripting:** parse the single JSON object per call; use `slot_text` (decimal string)
+  for slots above `2^53` instead of the JSON number.
+- **Keep seeds per component:** devices, orders, plots, and inspections use separate
+  stable seeds; a wrong-seed code decodes to another slot without error.
+- **Cross-language consistency:** the same seed and format work in Go, Python,
+  JavaScript/TypeScript, Java, C#, C/C++, and WASI, verified by shared golden vectors.
+
+```bash
+# Create: slot 42 with seed 42 -> {"code":"JaD3","ok":true}
+handyid encode -seed 42 -slot 42
+
+# Manual entry later: trim surrounding whitespace and validate.
+handyid validate -seed 42 -code ' JaD3 ' -trim
+# {"code":"JaD3","slot":42,"slot_text":"42","valid":true}
+
+# Invalid input exits 1 and prints a message listing allowed characters.
+handyid validate -seed 42 -code JaD3x
+```
+
 ## Supported platforms
 
 - Native binaries: macOS (darwin), Linux, Windows; amd64 (Intel) and arm64 (Apple
   Silicon / ARM)
-- Each release supports major OS versions from the four years before its release date;
-  older platforms can build from source: https://github.com/FachengG/handyid
+- Each release supports current major OS versions (macOS, Linux, Windows); older
+  platforms can build from source: https://github.com/FachengG/handyid
 
 ## Release zip layout
 
@@ -26,6 +81,7 @@ handyid-cli-<version>-<os>-<arch>/
   handyid-<os>-<arch>[.exe]
   README.txt
   README.md
+  README.zh-CN.md
 ```
 
 ## Commands
@@ -65,7 +121,7 @@ handyid normalize -code ' 57DF '
 # {"code":"57DF","ok":true}
 
 handyid version
-# {"build_version":"v1.0.2","format_version":1,"go_version":"go1.27.x","name":"handyid"}
+# {"build_version":"v1.0.3","format_version":1,"go_version":"go1.27.x","name":"handyid"}
 ```
 
 Custom alphabet and length bounds work the same way as the Go API:
@@ -124,6 +180,7 @@ stored IDs.
 
 - Repository and full docs: https://github.com/FachengG/handyid
 - Format specification: https://github.com/FachengG/handyid/blob/main/DESIGN.md
+- Language guides: [overview](https://github.com/FachengG/handyid/blob/main/bindings/README.md), [C](https://github.com/FachengG/handyid/blob/main/bindings/c/README.md), [C++](https://github.com/FachengG/handyid/blob/main/bindings/cpp/README.md), [Python](https://github.com/FachengG/handyid/blob/main/bindings/python/README.md), [JavaScript/TypeScript](https://github.com/FachengG/handyid/blob/main/bindings/js/README.md), [Java](https://github.com/FachengG/handyid/blob/main/bindings/java/README.md), [C#](https://github.com/FachengG/handyid/blob/main/bindings/csharp/README.md), [CLI](https://github.com/FachengG/handyid/blob/main/bindings/cli/README.md), [WASI](https://github.com/FachengG/handyid/blob/main/bindings/wasi/README.md)
 
 ## License
 
