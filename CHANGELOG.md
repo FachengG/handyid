@@ -5,6 +5,19 @@ All notable changes to `handyid` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.2] - 2026-12-25
+
+### Added
+
+- Dedicated, tailored README for every language package: C, C++, Java, C#, CLI, WASI,
+  Python, and JavaScript/TypeScript, each including purpose, IoT/takeaway/farm/maintenance
+  human-error motivation, Go-compiled performance explanation, supported versions,
+  features, API and verified custom alphabet/length examples.
+- Release zips now bundle their language README (and new `handyid-cpp-*` /
+  `handyid-csharp-*` source packages).
+- Release workflow refreshes the Go module listing with
+  `GOPROXY=https://proxy.golang.org go list -m github.com/FachengG/handyid@<tag>`.
+
 ## [1.0.1] - 2026-12-25
 
 ### Changed

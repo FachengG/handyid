@@ -236,6 +236,61 @@ jobs:
           path: release/
           if-no-files-found: error
 
+  pkg-go-dev:
+    needs: [release]
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - name: Register and refresh pkg.go.dev version
+        env:
+          RAW_TAG: ${{ github.event.inputs.version || github.ref_name }}
+        run: |
+          TAG="$RAW_TAG"
+          if ! printf '%s' "$TAG" | grep -q '^v'; then TAG="v$TAG"; fi
+          ESCAPED='github.com/!facheng!g/handyid'
+          GUID=$(mktemp -d)
+          registered=0
+          for _ in 1 2 3 4 5 6 7 8; do
+            if curl -fsS "https://proxy.golang.org/${ESCAPED}/@v/${TAG}.info" >/dev/null 2>&1; then
+              registered=1
+              break
+            fi
+            sleep 5
+          done
+          for _ in 1 2 3 4 5; do
+            if (cd "$GUID" && GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org \
+              go list -m "github.com/FachengG/handyid@${TAG}"); then
+              registered=1
+              break
+            fi
+            sleep 5
+          done
+          rm -rf "$GUID"
+          if [ "$registered" != "1" ]; then
+            echo "proxy.golang.org did not serve ${TAG}" >&2
+            exit 1
+          fi
+          curl -fsS "https://proxy.golang.org/${ESCAPED}/@v/list" || true
+          # pkg.go.dev indexes asynchronously after the proxy has the module.
+          # Poll the version page until it appears (up to 10 minutes).
+          for attempt in $(seq 1 40); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' \
+              "https://pkg.go.dev/github.com/FachengG/handyid@${TAG}" || true)
+            echo "pkg.go.dev attempt ${attempt}/40: HTTP ${code}"
+            if [ "$code" = "200" ]; then
+              curl -fsS -o /dev/null "https://pkg.go.dev/github.com/FachengG/handyid?tab=versions" || true
+              echo "pkg.go.dev refreshed for github.com/FachengG/handyid@${TAG}"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "pkg.go.dev did not show ${TAG} within 10 minutes; proxy.golang.org has the version." >&2
+          exit 1
+
   publish-packages:
     needs: [release]
     if: ${{ !inputs.dry_run && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')) }}

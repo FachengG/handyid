@@ -14,9 +14,10 @@
   <img src="https://img.shields.io/badge/Go-1.18%20to%201.27%2B-00ADD8?logo=go&logoColor=white" alt="Go 1.18 to 1.27+">
 </p>
 
-> Many identifiers are designed for machines, but still pass through people: IoT devices
-> labeled in the field, farm plots and equipment, takeaway order tickets, clothing labels,
-> outdoor delivery and inspection slips, and maintenance logs copied by hand. Someone
+> Many identifiers are designed for machines, but still pass through people: **IoT devices
+> labeled in the field** are a major use case, along with farm plots and equipment,
+> takeaway and food-delivery order tickets, clothing labels, and outdoor delivery,
+> maintenance, and inspection logs copied by hand. Someone
 > eventually reads, writes, dictates, or re-enters the ID. **handyid minimizes human
 > transcription error in those moments.**
 
@@ -210,6 +211,8 @@ one per language/platform, for example:
 
 - `handyid-cli-<version>-<os>-<arch>.zip`
 - `handyid-c-<version>-<os>-<arch>.zip`
+- `handyid-cpp-<version>.zip`
+- `handyid-csharp-<version>.zip`
 - `handyid-python-<version>-<platform>.zip` (contains the wheel)
 - `handyid-java-<version>.zip`
 - `handyid-js-wasm-<version>.zip`

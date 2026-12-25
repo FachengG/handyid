@@ -1046,13 +1046,15 @@ language fails against the frozen format v1 contract.
   runs tests and builds without publishing). It runs the Go tests, race tests, fuzz
   pass, and cross-language binding tests, then publishes GitHub Release assets as
   **clearly named per-language/per-platform zips**:
-  - `handyid-cli-<version>-<os>-<arch>.zip` (darwin/linux/windows × amd64/arm64)
-  - `handyid-c-<version>-<os>-<arch>.zip` (shared library + header; Linux amd64/arm64,
-    macOS arm64/amd64, Windows amd64)
-  - `handyid-python-<version>-<wheel-platform>.zip` (contains the `.whl`)
-  - `handyid-java-<version>.zip` (contains `handyid.jar`)
+  - `handyid-cli-<version>-<os>-<arch>.zip` (binary + README; darwin/linux/windows × amd64/arm64)
+  - `handyid-c-<version>-<os>-<arch>.zip` (shared library + header + README; Linux
+    amd64/arm64, macOS arm64/amd64, Windows amd64)
+  - `handyid-cpp-<version>.zip` (C++ header wrapper + C header + example + README)
+  - `handyid-csharp-<version>.zip` (C# source + tests + README)
+  - `handyid-python-<version>-<wheel-platform>.zip` (contains the `.whl` + README)
+  - `handyid-java-<version>.zip` (contains `handyid.jar` + README)
   - `handyid-js-wasm-<version>.zip` (npm-installable JS/TS/WASM package)
-  - `handyid-wasi-<version>.zip`
+  - `handyid-wasi-<version>.zip` (contains WASI module + README)
   - `handyid-npm-<version>.zip` (contains the npm tarball)
   - plus `SHA256SUMS` and `BUILD-INFO.txt`.
   Automatic PyPI/npm publishing uses the raw `.whl` wheels and npm package/tarball

@@ -20,6 +20,11 @@ library `ctypes` binding:
 - **Cross-language format compatibility** — verified against the same frozen golden
   vectors as the Go, JS/TS, Java, C#, C/C++, CLI and WASI implementations.
 
+> **Built for human-in-the-loop work:** IoT devices labeled in the field, takeaway and
+> food-delivery order tickets, farm plots and equipment, clothing labels, and outdoor
+> delivery, maintenance, or inspection logs often rely on handwritten or copied IDs.
+> `handyid` minimizes human transcription error in these moments.
+
 ## Why is it fast? (Go-compiled core)
 
 The identifier arithmetic is **not** implemented in Python. The core is written in Go
@@ -307,6 +312,104 @@ The seed, alphabet and length bounds are part of the deployed format; persist th
 stored identifiers. **A wrong seed is not detected** — a valid code from another seed
 decodes to a different slot rather than raising — so route codes by component context
 and keep seeds stable.
+
+## Decoding and recovering the original slot
+
+`decode` reverses any valid code back to its 1-based slot without a database. Use
+`validate`/`validate_input` when accepting user-entered text so surrounding whitespace is
+trimmed and errors explain the allowed alphabet and length range.
+
+```python
+from handyid import HandyID, decode, validate
+
+code = HandyID("42").encode(42)       # "JaD3"
+print(decode("42", code))             # 42 (original slot recovered)
+
+h = HandyID("42")
+print(h.decode("y4PR"))               # 1
+normalized, slot = h.validate("  y4PR\n", trim=True)
+print(normalized, slot)               # y4PR 1
+
+# Custom alphabet / lengths recovery
+hex_id = HandyID("42", alphabet="0123456789ABCDEF", min_length=2, max_length=4)
+print(hex_id.decode("DC"))            # 42
+print(hex_id.validate("  EBC ", trim=True)) # ValidationResult(code='EBC', slot=257)
+```
+
+## Complete API examples
+
+Every public constant, function, class, method and error class is shown below.
+
+```python
+from handyid import (
+    BASE_ALPHABET,        # "3457DFHJPRTaefhjnrty"
+    FORMAT_VERSION,       # 1
+    MIN_LENGTH,           # 4
+    MAX_LENGTH,           # 12
+    TOTAL_SLOTS,          # 4311578947360000
+    HandyID,
+    ValidationResult,
+    LibraryError,
+    InvalidSeedError,
+    InvalidAlphabetError,
+    InvalidLengthError,
+    ExhaustedError,
+    InvalidCodeError,
+    encode,
+    decode,
+    validate,
+    valid,
+    normalize,
+    validate_seed,
+    total_slots,
+)
+
+print(FORMAT_VERSION, MIN_LENGTH, MAX_LENGTH)   # 1 4 12
+print(BASE_ALPHABET, TOTAL_SLOTS)               # 3457DFHJPRTaefhjnrty 4311578947360000
+print(total_slots())                            # 4311578947360000
+print(total_slots("0123456789ABCDEF"))          # 300239975153664
+print(total_slots(min_length=2, max_length=4))  # 168400
+print(total_slots("0123456789ABCDEF", 2, 4))    # 69888
+
+print(validate_seed("42"), validate_seed("   ")) # True False
+print(normalize(" 57DF\n"))                     # 57DF
+
+h = HandyID("42")
+print(h.seed)                 # 42
+print(h.configured_alphabet)  # 3457DFHJPRTaefhjnrty
+print(h.min_length, h.max_length)  # 4 12
+print(h.alphabet())           # n7RehD3arPTFt54fyHjJ
+print(h.encode(1))            # y4PR
+print(h.decode("y4PR"))       # 1
+print(h.validate(" y4PR ", trim=True))  # ValidationResult(code='y4PR', slot=1)
+print(h.valid("Hae3"))        # True
+print(h.valid("no", trim=False)) # False
+
+# One-shot functions
+print(encode("42", 42))                     # JaD3
+print(decode("42", "JaD3"))                 # 42
+print(validate("42", " y4PR ", trim=True))  # ValidationResult(code='y4PR', slot=1)
+print(valid("42", "Hae3"))                  # True
+print(encode("42", 1, alphabet="0123456789ABCDEF", min_length=2, max_length=4))  # EC
+print(decode("42", "EC", alphabet="0123456789ABCDEF", min_length=2, max_length=4)) # 1
+print(validate("42", " 4R ", trim=True, min_length=2, max_length=4)) # ValidationResult(code='4R', slot=1)
+print(valid("42", "4R", min_length=2, max_length=4)) # True
+
+# Every error class (all subclasses of HandyIDError with .code)
+for call, error_type in [
+    (lambda: HandyID("   "), InvalidSeedError),
+    (lambda: HandyID("42", alphabet="aab"), InvalidAlphabetError),
+    (lambda: HandyID("42", min_length=5, max_length=3), InvalidLengthError),
+    (lambda: HandyID("42").encode(0), ExhaustedError),
+    (lambda: HandyID("42").decode("579d"), InvalidCodeError),
+]:
+    try:
+        call()
+    except error_type as exc:
+        print(type(exc).__name__, exc.code)
+# LibraryError is raised if the native shared library cannot be loaded.
+```
+
 
 ## Links
 

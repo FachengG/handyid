@@ -43,6 +43,14 @@ def readme_bytes(title: str, usage: str) -> bytes:
     return (f"{title}\n{'=' * len(title)}\n\n{usage}\n\n{FORMAT_FACTS}").encode("utf-8")
 
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def repo_doc(rel: str, title: str, usage: str) -> Path | bytes:
+    path = REPO_ROOT / rel
+    return path if path.is_file() else readme_bytes(title, usage)
+
+
 def main() -> None:
     if len(sys.argv) != 4:
         raise SystemExit("usage: package_release.py ARTIFACTS_DIR OUTPUT_DIR VERSION")
@@ -81,6 +89,8 @@ def main() -> None:
                 "Subcommands: encode, decode, validate, alphabet, normalize, version.\n"
                 "Flags: -alphabet, -min-length, -max-length, -trim.",
             )),
+            (f"{stem}/README.md", repo_doc("bindings/cli/README.md",
+                f"handyid CLI {version} ({platform})", "See README.txt for quick usage.")),
         ])
         created.append(package)
 
@@ -111,6 +121,11 @@ def main() -> None:
         ]
         if header is not None:
             entries.append((f"{stem}/include/handyid.h", header))
+        entries.append((f"{stem}/README.md", repo_doc("bindings/c/README.md",
+            f"handyid C library {version} ({platform})", "Link against lib/ and include include/handyid.h.")))
+        example = REPO_ROOT / "bindings" / "c" / "example.c"
+        if example.is_file():
+            entries.append((f"{stem}/example.c", example))
         write_zip(package, entries)
         created.append(package)
 
@@ -126,6 +141,8 @@ def main() -> None:
                 "Requires JDK 22+. Put handyid.jar on the classpath and provide the "
                 "platform C shared library via HANDYID_LIBRARY or -Dhandyid.library.",
             )),
+            (f"{stem}/README.md", repo_doc("bindings/java/README.md",
+                f"handyid Java {version}", "Requires JDK 22+ and the platform C shared library.")),
         ])
         created.append(package)
     else:
@@ -170,6 +187,8 @@ def main() -> None:
                 "Run with a WASI preview 1 runtime, e.g.\n"
                 "  wasmtime handyid-wasi.wasm encode -seed 42 -slot 1",
             )),
+            (f"{stem}/README.md", repo_doc("bindings/wasi/README.md",
+                f"handyid WASI CLI {version}", "Run with a WASI preview 1 runtime.")),
         ])
         created.append(package)
     else:
@@ -206,10 +225,39 @@ def main() -> None:
                 f"handyid npm package {version}",
                 f"Install with: npm install ./{tarball.name}",
             )),
+            (f"{stem}/README.md", repo_doc("bindings/js/README.md",
+                f"handyid npm package {version}", f"Install with: npm install ./{tarball.name}")),
         ])
         created.append(package)
     else:
         print(f"warning: missing handyid-{version}.tgz", file=sys.stderr)
+
+    # C++ header-only wrapper package (includes C header and example).
+    cpp_files = {
+        "cpp/handyid.hpp": REPO_ROOT / "bindings" / "cpp" / "handyid.hpp",
+        "c/handyid.h": REPO_ROOT / "bindings" / "c" / "handyid.h",
+        "example.cpp": REPO_ROOT / "bindings" / "cpp" / "example.cpp",
+        "README.md": REPO_ROOT / "bindings" / "cpp" / "README.md",
+    }
+    if all(path.is_file() for path in cpp_files.values()):
+        stem = f"handyid-cpp-{version}"
+        package = output / f"{stem}.zip"
+        write_zip(package, [(f"{stem}/{name}", path) for name, path in cpp_files.items()])
+        created.append(package)
+
+    # C# source package (P/Invoke wrapper + tests + README).
+    csharp_files = {
+        "src/HandyID.cs": REPO_ROOT / "bindings" / "csharp" / "src" / "HandyID.cs",
+        "src/HandyId.csproj": REPO_ROOT / "bindings" / "csharp" / "src" / "HandyId.csproj",
+        "tests/HandyId.Tests.csproj": REPO_ROOT / "bindings" / "csharp" / "tests" / "HandyId.Tests.csproj",
+        "tests/Program.cs": REPO_ROOT / "bindings" / "csharp" / "tests" / "Program.cs",
+        "README.md": REPO_ROOT / "bindings" / "csharp" / "README.md",
+    }
+    if all(path.is_file() for path in csharp_files.values()):
+        stem = f"handyid-csharp-{version}"
+        package = output / f"{stem}.zip"
+        write_zip(package, [(f"{stem}/{name}", path) for name, path in csharp_files.items()])
+        created.append(package)
 
     # Checksums and build metadata.
     sums_lines = []

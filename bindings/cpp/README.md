@@ -1,0 +1,239 @@
+# handyid for C++
+
+**Short, unambiguous, human-friendly IDs that people can read, write, copy, and re-enter
+with fewer mistakes.**
+
+Header-only C++17 wrapper around the Go-compiled `handyid` C shared library. The core
+arithmetic (deterministic alphabet shuffle + four-round Feistel permutation) runs as
+compiled Go machine code, giving fast, collision-free encoding and exact reverse lookup
+for handwritten-ID workflows: IoT labels, farm records, takeaway tickets, clothing labels,
+outdoor delivery and inspection slips, maintenance logs.
+
+> **Built for human-in-the-loop work:** IoT devices labeled in the field, takeaway and
+> food-delivery order tickets, farm plots and equipment, clothing labels, and outdoor
+> delivery, maintenance, or inspection logs often rely on handwritten or copied IDs.
+> `handyid` minimizes human transcription error in these moments.
+
+## Requirements
+
+- C++17 compiler
+- `handyid.h` and the platform C shared library (`libhandyid.so` / `libhandyid.dylib` /
+  `handyid.dll`), both available in the C release zip
+- Supported: Linux amd64/arm64, macOS arm64/x86_64, Windows amd64; each release supports
+  major platforms/compilers from the four years before its release date (older targets
+  can build from source)
+
+## Release zip layout
+
+```text
+handyid-cpp-<version>/
+  cpp/handyid.hpp
+  c/handyid.h
+  example.cpp
+  README.md
+```
+
+`handyid.hpp` includes `../c/handyid.h`, so keep the `cpp/` and `c/` directories together.
+Also link against the platform C library (from the matching `handyid-c-*` zip).
+
+```bash
+c++ -std=c++17 -Ihandyid-cpp-<version>/cpp example.cpp \
+  -Lpath/to/lib -lhandyid -Wl,-rpath,path/to/lib
+```
+
+## Quick start
+
+```cpp
+#include <iostream>
+#include "handyid.hpp"
+
+int main() {
+    using handyid::Generator;
+
+    Generator g("42");
+    std::cout << g.encode(1) << "\n";          // y4PR
+    std::cout << g.decode("y4PR") << "\n";     // 1
+    std::cout << g.alphabet() << "\n";         // n7RehD3arPTFt54fyHjJ
+
+    handyid::ValidationResult checked = g.validate("  y4PR\n", true);
+    std::cout << checked.code << " " << checked.slot << "\n"; // y4PR 1
+    std::cout << g.valid("Hae3") << "\n";      // 1 (true)
+}
+```
+
+## Features
+
+- **Human-error-first defaults** — alphabet `3457DFHJPRTaefhjnrty` (20 chars) excludes
+  look-alike glyphs and confusing case pairs (`0/O/o`, `1/I/i/L/l`, `2/Z/z`, `6/G/b`,
+  `8/B`, `9/g`, `S/s`, `U/u`, `V/v`, `K/k`); manual-entry errors include the allowed
+  alphabet and length range.
+- **Deterministic, reversible, collision-free** — exact Feistel inverse; same seed + slot
+  always yields the same code; no runtime randomness or retry loop.
+- **Customizable** — custom printable-ASCII alphabet and length bounds (`1..32`,
+  int64-safe) per `Generator`.
+- **Header-only C++17** — thin RAII/exception wrapper over the C ABI; no C++ runtime
+  dependencies beyond the standard library.
+- **Cross-language golden vectors** — same format contract as Go, Python, JS/TS, Java, C#,
+  C, CLI and WASI.
+
+## API summary
+
+- Constants: `kFormatVersion` (1), `kMinLength` (4), `kMaxLength` (12),
+  `kBaseAlphabet` (`"3457DFHJPRTaefhjnrty"`), `kTotalSlots` (`4311578947360000`,
+  compile-time derived).
+- `handyid::Error` — exceptions with `status()`, `code()` (`invalid_seed`,
+  `invalid_alphabet`, `invalid_length`, `exhausted`, `invalid_code`, …), `what()`.
+- `handyid::ValidationResult { std::string code; std::int64_t slot; }`.
+- `handyid::Generator(seed, alphabet = {}, minLength = 0, maxLength = 0)`; validates the
+  configuration in the constructor; methods `seed()`, `alphabet()`, `encode(slot)`,
+  `decode(code)`, `validate(input, trim = false)`, `valid(input, trim = false)`.
+- Free helpers: `encode(seed, slot, alphabet = {}, minLength = 0, maxLength = 0)`,
+  `decode(seed, code, alphabet = {}, minLength = 0, maxLength = 0)`,
+  `validate(seed, input, trim = false, alphabet = {}, minLength = 0, maxLength = 0)`,
+  `valid(...)`, `alphabet(seed, customAlphabet = {}, minLength = 0, maxLength = 0)`,
+  `totalSlots(alphabet = {}, minLength = 0, maxLength = 0)`, `normalize(input)`,
+  `validateSeed(seed)`, `validCode(code)`.
+
+Empty alphabet selects `kBaseAlphabet`; `0` length bounds select defaults 4/12. Buffer
+limits are handled internally; maximum alphabet output is 94 characters.
+
+## Examples
+
+```cpp
+using namespace handyid;
+
+// Default formats (seed 42)
+Generator g("42");
+// slot 1 -> "y4PR", slot 42 -> "JaD3", slot 160001 -> "y4hPR"
+// last slot 4311578947360000 -> "TtaTfDy5eejP"
+
+// Custom alphabet
+Generator hex("42", "0123456789ABCDEF");
+hex.alphabet();              // "46213DCBA87590EF"
+hex.encode(1);               // "6E3C"
+hex.encode(42);              // "3137"
+hex.decode("3137");          // 42
+hex.encode(300239975153664); // "C52F865344E6" (last slot)
+
+// Binary alphabet
+Generator binary("42", "01");
+binary.encode(42);  // "11111"
+binary.encode(8176); // "010001100001" (last slot)
+
+// Custom length bounds (default alphabet, 2..4)
+Generator shortGen("42", {}, 2, 4);
+shortGen.encode(1);     // "4R"
+shortGen.encode(42);    // "54"
+shortGen.encode(400);   // "DP"   (last 2-char slot)
+shortGen.encode(401);   // "43R"  (first 3-char slot)
+shortGen.encode(168400); // "fDjP" (last slot)
+
+// Custom alphabet + custom lengths
+Generator hexShort("42", "0123456789ABCDEF", 2, 4);
+hexShort.encode(42);   // "DC"
+hexShort.encode(257);  // "EBC"
+hexShort.encode(69888); // "86E6"
+
+// Capacities and helper functions
+totalSlots();                                      // 4311578947360000
+totalSlots("0123456789ABCDEF");                    // 300239975153664
+totalSlots("", 2, 4);                              // 168400
+totalSlots("0123456789ABCDEF", 2, 4);              // 69888
+totalSlots("01", 2, 4);                            // 28
+encode("42", 42);                                  // "JaD3"
+decode("42", "JaD3");                              // 42
+validate("42", "  4R ", true, {}, 2, 4);           // { "4R", 1 }
+
+// Errors
+try {
+    Generator bad("42", "aab");                    // invalid_alphabet
+} catch (const Error& e) {
+    e.code();                                      // "invalid_alphabet"
+}
+try {
+    Generator bad("42", "", 5, 3);                 // invalid_length
+} catch (const Error& e) {
+    e.code();                                      // "invalid_length"
+}
+```
+
+A wrong seed is not detected: a well-formed code from another seed decodes to a different
+slot. Route codes by component context and persist seed + alphabet + length bounds with
+stored IDs.
+
+## Complete API examples (every exposed C++ symbol)
+
+```cpp
+#include <iostream>
+#include "handyid.hpp"
+
+int main() {
+    using namespace handyid;
+
+    // Constants (defaults)
+    std::cout << kFormatVersion << " " << kMinLength << " " << kMaxLength << " "
+              << kBaseAlphabet << " " << kTotalSlots << "\n";
+    // 1 4 12 3457DFHJPRTaefhjnrty 4311578947360000
+
+    // Generator: seed(), alphabet(), encode/decode/validate/valid
+    Generator g("42");
+    std::cout << g.seed() << "\n";            // 42
+    std::cout << g.alphabet() << "\n";        // n7RehD3arPTFt54fyHjJ
+    std::cout << g.encode(1) << "\n";         // y4PR
+    std::cout << g.encode(42) << "\n";        // JaD3
+    std::cout << g.decode("y4PR") << "\n";    // 1
+    ValidationResult checked = g.validate("  y4PR\n", true);
+    std::cout << checked.code << " " << checked.slot << "\n"; // y4PR 1
+    std::cout << g.valid("Hae3") << " " << g.valid("579d") << "\n"; // 1 0
+
+    // Custom alphabet + custom lengths
+    Generator custom("42", "0123456789ABCDEF", 2, 4);
+    std::cout << custom.alphabet() << "\n";   // 46213DCBA87590EF
+    std::cout << custom.encode(42) << "\n";   // DC
+    std::cout << custom.decode("DC") << "\n"; // 42
+    std::cout << custom.validate(" EBC ", true).slot << "\n"; // 257
+
+    // Free one-shot helpers
+    std::cout << encode("42", 42) << "\n";       // JaD3
+    std::cout << encode("42", 1, "0123456789ABCDEF", 2, 4) << "\n"; // EC
+    std::cout << decode("42", "JaD3") << "\n";   // 42
+    std::cout << decode("42", "EC", "0123456789ABCDEF", 2, 4) << "\n"; // 1
+    std::cout << validate("42", " 4R ", true, "", 2, 4).slot << "\n"; // 1
+    std::cout << valid("42", "Hae3") << "\n";    // 1
+    std::cout << alphabet("42") << "\n";         // n7RehD3arPTFt54fyHjJ
+    std::cout << alphabet("42", "0123456789ABCDEF") << "\n"; // 46213DCBA87590EF
+    std::cout << normalize(" 57DF\n") << "\n";  // 57DF
+    std::cout << validateSeed("42") << " " << validateSeed("   ") << "\n"; // 1 0
+    std::cout << validCode("y4PR") << " " << validCode("579d") << "\n";    // 1 0
+
+    // Capacities
+    std::cout << totalSlots() << "\n";                         // 4311578947360000
+    std::cout << totalSlots("0123456789ABCDEF") << "\n";       // 300239975153664
+    std::cout << totalSlots("", 2, 4) << "\n";                 // 168400
+    std::cout << totalSlots("0123456789ABCDEF", 2, 4) << "\n"; // 69888
+
+    // Error: status(), code(), what()
+    try {
+        Generator bad("42", "aab");
+    } catch (const Error& e) {
+        std::cout << e.status() << " " << e.code() << "\n"; // -6 invalid_alphabet
+    }
+    try {
+        Generator bad("42", "", 5, 3);
+    } catch (const Error& e) {
+        std::cout << e.status() << " " << e.code() << "\n"; // -7 invalid_length
+    }
+    return 0;
+}
+```
+
+
+## Links
+
+- Repository and full docs: https://github.com/FachengG/handyid
+- C ABI reference: https://github.com/FachengG/handyid/blob/main/bindings/c/README.md
+- Format specification: https://github.com/FachengG/handyid/blob/main/DESIGN.md
+
+## License
+
+MIT License. Copyright (c) 2026 Facheng Guo.

@@ -29,6 +29,11 @@ required**, **no runtime dependencies**, and **TypeScript types included**.
 - **Safe for manual entry** — invalid codes throw an error naming the allowed alphabet
   and length range so users can spot a misread character.
 
+> **Built for human-in-the-loop work:** IoT devices labeled in the field, takeaway and
+> food-delivery order tickets, farm plots and equipment, clothing labels, and outdoor
+> delivery, maintenance, or inspection logs often rely on handwritten or copied IDs.
+> `handyid` minimizes human transcription error in these moments.
+
 ## Why is it fast? (Go-compiled WebAssembly)
 
 The identifier arithmetic is **not** implemented in JavaScript. The core is written in
@@ -318,6 +323,103 @@ Error codes: `invalid_seed`, `invalid_alphabet`, `invalid_length`, `exhausted`,
 - `handyid-js.wasm` — Go-compiled WebAssembly core
 - `wasm_exec.js` — Go WebAssembly runtime loader
 - `package.json`, `README.md`
+
+## Decoding and recovering the original slot
+
+`handyid.decode(seed, code, alphabet?, options?)` reverses any valid code back to its
+1-based slot as a `BigInt` without a database. When accepting user input, `validate` with
+`{ trim: true }` trims surrounding whitespace and throws a detailed `invalid_code` error
+naming the allowed alphabet and length range.
+
+```js
+const code = handyid.encode("42", 42);        // "JaD3"
+const recovered = handyid.decode("42", code); // 42n
+
+console.log(handyid.decode("42", "y4PR"));    // 1n
+console.log(handyid.validate("42", "  y4PR\n", { trim: true }));
+// { code: "y4PR", slot: 1n, valid: true }
+
+// Custom alphabet / lengths recovery
+const hex = "0123456789ABCDEF";
+console.log(handyid.decode("42", "DC", hex, { minLength: 2, maxLength: 4 })); // 42n
+console.log(handyid.validate("42", "  EBC ", { trim: true, alphabet: hex, minLength: 2, maxLength: 4 }));
+// { code: "EBC", slot: 257n, valid: true }
+```
+
+## Complete API examples
+
+Every exposed member and error code is shown below.
+
+```js
+import { loadHandyID, HandyID, HandyIDError } from "handyid";
+
+// loadHandyID(options?) — defaults find bundled wasm/exec; custom URLs supported
+const handyid = await loadHandyID();
+// const handyid = await loadHandyID({
+//   wasmURL: "/wasm/handyid-js.wasm",
+//   wasmExecURL: "/wasm/wasm_exec.js",
+// });
+
+// constants
+console.log(handyid.constants.formatVersion); // 1
+console.log(handyid.constants.minLength);     // 4
+console.log(handyid.constants.maxLength);     // 12
+console.log(handyid.constants.totalSlots);    // 4311578947360000n
+console.log(handyid.constants.baseAlphabet);  // "3457DFHJPRTaefhjnrty"
+
+// normalize
+console.log(handyid.normalize(" 57DF\n"));   // "57DF"
+
+// alphabet (default, custom alphabet, custom lengths)
+console.log(handyid.alphabet("42"));                     // "n7RehD3arPTFt54fyHjJ"
+console.log(handyid.alphabet("42", "0123456789ABCDEF")); // "46213DCBA87590EF"
+console.log(handyid.alphabet("42", undefined, { minLength: 2, maxLength: 4 })); // "n7RehD3arPTFt54fyHjJ"
+
+// encode (default, custom alphabet, custom lengths, combined)
+console.log(handyid.encode("42", 1));          // "y4PR"
+console.log(handyid.encode("42", 160001n)); // "y4hPR" (bigint slot)
+console.log(handyid.encode("42", 42, "0123456789ABCDEF")); // "3137"
+console.log(handyid.encode("42", 1, undefined, { minLength: 2, maxLength: 4 })); // "4R"
+console.log(handyid.encode("42", 42, "0123456789ABCDEF", { minLength: 2, maxLength: 4 })); // "DC"
+
+// decode — recover the original slot
+console.log(handyid.decode("42", "y4PR")); // 1n
+console.log(handyid.decode("42", "3137", "0123456789ABCDEF")); // 42n
+console.log(handyid.decode("42", "4R", undefined, { minLength: 2, maxLength: 4 })); // 1n
+console.log(handyid.decode("42", "DC", "0123456789ABCDEF", { minLength: 2, maxLength: 4 })); // 42n
+
+// validate / valid
+console.log(handyid.validate("42", "  y4PR\n", { trim: true }));
+// { code: "y4PR", slot: 1n, valid: true }
+console.log(handyid.validate("42", "3137", { alphabet: "0123456789ABCDEF" }));
+// { code: "3137", slot: 42n, valid: true }
+console.log(handyid.valid("42", "Hae3")); // true
+console.log(handyid.valid("42", " no ", { trim: true })); // false
+
+// totalSlots
+console.log(handyid.totalSlots()); // 4311578947360000n
+console.log(handyid.totalSlots("0123456789ABCDEF")); // 300239975153664n
+console.log(handyid.totalSlots(undefined, { minLength: 2, maxLength: 4 })); // 168400n
+console.log(handyid.totalSlots("0123456789ABCDEF", { minLength: 2, maxLength: 4 })); // 69888n
+
+// Every error code
+const errorCases = [
+  () => handyid.encode("   ", 1),                      // invalid_seed
+  () => handyid.encode("42", 1, "aab"),                // invalid_alphabet
+  () => handyid.encode("42", 1, undefined, { minLength: 5, maxLength: 3 }), // invalid_length
+  () => handyid.encode("42", 0, undefined, { minLength: 2, maxLength: 4 }), // exhausted
+  () => handyid.decode("42", "579d"),                  // invalid_code
+  () => handyid.encode("42", "not-a-number"),           // invalid_slot
+];
+for (const run of errorCases) {
+  try {
+    run();
+  } catch (error) {
+    console.log(error instanceof HandyIDError, error.code);
+  }
+}
+```
+
 
 ## Links
 
