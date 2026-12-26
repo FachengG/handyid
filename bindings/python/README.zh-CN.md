@@ -17,6 +17,9 @@
 - **零运行时依赖**——仅使用 Python 标准库（`ctypes`）。
 - **跨语言格式兼容**——与 Go、JS/TS、Java、C#、C/C++、CLI 和 WASI 实现使用相同的
   冻结黄金测试向量验证。
+- **可选 Cryptographic 模式**——启用 `cryptographic=True` 并提供高熵 Structured Seed 时，
+  ID 使用密钥化 NIST SP 800-38G FF1（AES-256）+ Cycle Walking 置换；在域足够大且应用
+  自行实现授权、过期/撤销与密钥轮换的前提下，可用作令牌类不透明标识符。
 
 > **专为有人参与的工作流而设计：** 现场贴标的物联网设备、外卖和餐饮配送订单小票、
 > 农田地块与设备、服装标签，以及户外配送、维护或巡检记录，往往依赖手写或转抄的 ID。
@@ -77,8 +80,7 @@ except InvalidCodeError as error:
 （`libhandyid.so` / `libhandyid.dylib` / `handyid.dll`），随每个 wheel 一起分发。
 Python 通过 `ctypes` 调用它：
 
-- Feistel 轮运算、SHA-256 推导的字母表洗牌、校验和逆运算都以编译后的机器码运行，
-  避免 Python 解释器循环和内存分配；
+- 默认 Feistel 轮运算（或 Cryptographic 模式的 FF1/AES-256 轮运算）、SHA-256 推导的字母表洗牌、校验和逆运算都以编译后的机器码运行，避免 Python 解释器循环和内存分配；
 - Go 基准测试显示核心编码/解码每次操作仅需数十纳秒；`ctypes` 边界只增加很小的固定
   开销；
 - 相同的 Go 实现和黄金测试向量与 Go、JS/TS、Java、C#、C/C++、CLI 和 WASI 版本共享，
@@ -121,7 +123,7 @@ print(total_slots())                      # 4311578947360000
   和容易混淆的大小写字母对（`0/O/o`、`1/I/i/L/l`、`2/Z/z`、`6/G/b`、`8/B`、`9/g`、
   `S/s`、`U/u`、`V/v`、`K/k`）。
 - **确定且可逆**——相同的种子和槽位始终映射为相同的编码，解码可精确还原槽位
-  （确定性四轮 Feistel 置换；无运行时随机数、盐值或冲突重试）。
+  （默认使用确定性四轮 Feistel 置换，`cryptographic=True` 时切换为 FF1/AES-256 + Cycle Walking；无运行时随机数、盐值或冲突重试）。
 - **每个宽度段内无冲突**——数学双射；随着各段填满，编码默认从 4 个字符增长到 12 个
   字符。
 - **可定制默认值**——传入自己的字母表（`alphabet=`）和长度范围（`min_length=`、
@@ -134,6 +136,8 @@ print(total_slots())                      # 4311578947360000
 
 Enhanced 模式：`FeatureGenerator(seed, enhanced=True)` 或 `encode_with_features(seed, slot, enhanced=True)`。
 
+Cryptographic 模式：`FeatureGenerator(structured_seed, cryptographic=True)` / `structure_seed(master_hex, cryptographic=True)`；要求高熵 Structured Seed，legacy seed 会抛出 `CryptographicSeedRequiredError`。槽位在整个合法 ID 排名域上置换，因此输出以配置的最大长度为主（默认 4–12 时约 95% 为 12 字符）。
+
 ### 功能示例
 
 ```python
@@ -144,10 +148,18 @@ from handyid import (
 
 # Optional features are off unless explicitly enabled.
 g = FeatureGenerator("use-a-high-entropy-seed", enhanced=True)
-code = g.encode(1)                    # checksum + no adjacent identical chars
+code = g.encode(1)                    # "JD4H" — checksum + 禁止相邻相同字符
 assert g.decode(code) == 1
 assert g.valid(code)
 assert suggest_corrections(code, enhanced=True)["status"] == "VALID"
+
+# Cryptographic 模式（要求高熵 Structured Seed）。
+crypto_seed = structure_seed(
+    "000102030405060708090a0b0c0d0e0f", cryptographic=True,
+)
+crypto = FeatureGenerator(crypto_seed, cryptographic=True)
+crypto_code = crypto.encode(1)        # "PTPHtneHR3j3"
+assert crypto.decode(crypto_code) == 1
 
 seed = structure_seed("0123456789abcdef", enhanced=True)
 keys = seed_keygen()
@@ -160,12 +172,12 @@ assert seed_verify(signed, keys["public_key"])["state"] == "valid"
 
 以下可选功能默认关闭：
 
-- `FeatureGenerator(seed, alphabet=None, min_length=None, max_length=None, *, enhanced=False, checksum=False, ...)` 及 `.encode()/.decode()/.validate()/.valid()/.alphabet()/.total_slots()`
+- `FeatureGenerator(seed, alphabet=None, min_length=None, max_length=None, *, enhanced=False, cryptographic=False, checksum=False, ...)` 及 `.encode()/.decode()/.validate()/.valid()/.alphabet()/.total_slots()`
 - `capacity_for_options(...)`（返回 Python int；Enhanced 超过 int64 的容量按两个 int64 拼装还原）
 - `encode_with_features`、`decode_with_features`、`validate_code`、`valid_code`、`validate_checksum`
 - `suggest_corrections(...)`：显式返回候选字典（`checksum_validated`、`status`、`candidates`，不自动改输入）
 - Profile：`profile_active_key_id`、`profile_encode`、`profile_decode(path, key_id, format_version, code)`
-- Structured Seed：`structure_seed(random_material, ..., enhanced=True)`、`generate_seed`、`migrate_legacy_seed`、`inspect_seed`、`seed_encode`、`seed_decode`、`seed_validate`
+- Structured Seed：`structure_seed(random_material, ..., enhanced=True, cryptographic=True)`、`generate_seed`、`migrate_legacy_seed`、`inspect_seed`、`seed_encode`、`seed_decode`、`seed_validate`
 - 可选 Ed25519：`seed_keygen`、`seed_sign`、`seed_verify`、`seed_remove_signature`、`ed25519_key_fingerprint`，明确区分 `unsigned` / `signed_not_verified` / `valid` / `invalid`
 
 完整配置与操作说明见 [可选功能文档](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.zh-CN.md)。
@@ -182,7 +194,7 @@ assert seed_verify(signed, keys["public_key"])["state"] == "valid"
   </thead>
   <tbody>
     <tr>
-      <td align="center"><code>handyID(seed, alphabet=None, min_length=None, max_length=None)</code></td>
+      <td align="center"><code>HandyID(seed, alphabet=None, min_length=None, max_length=None)</code></td>
       <td align="center">绑定种子的生成器/校验器。空或 <code>None</code> 字母表选择默认值；<code>None</code>/0 长度选择默认值 4..12。可能抛出 <code>InvalidSeedError</code>、<code>InvalidAlphabetError</code> 或 <code>InvalidLengthError</code>。</td>
     </tr>
     <tr>
@@ -245,7 +257,10 @@ assert seed_verify(signed, keys["public_key"])["state"] == "valid"
 
 错误（全部是带 `.code` 的 `HandyIDError` 子类）：`LibraryError`、
 `InvalidSeedError`、`InvalidAlphabetError`、`InvalidLengthError`、`ExhaustedError`、
-`InvalidCodeError`。
+`InvalidCodeError`，以及可选功能异常（含 `CryptographicSeedRequiredError`、
+`CryptographicDomainError`、`UnsupportedCryptographicSuiteError`、
+`ChecksumMismatchError`、`ReadabilityViolationError`、`InvalidStructuredSeedError`、
+`StructuredSeedHashMismatchError`、`SignatureVerificationFailedError` 等）。
 
 ## 默认格式与常量
 

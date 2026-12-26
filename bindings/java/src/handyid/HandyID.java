@@ -64,6 +64,8 @@ public final class HandyID {
     public static final String READABILITY_DEFAULT_SETTINGS = "{\"readability\":{\"enabled\":true}}";
     /** JSON settings selecting the fixed Enhanced profile. */
     public static final String ENHANCED_SETTINGS = "{\"enhanced\":true}";
+    /** JSON settings enabling only the optional Cryptographic mode (requires a Structured Seed). */
+    public static final String CRYPTOGRAPHIC_SETTINGS = "{\"cryptographic\":true}";
 
     private static final int STATUS_OK = 0;
     private static final int CODE_BUFFER_SIZE = 64; // MaxLength(32) + NUL with room to spare.
@@ -455,6 +457,10 @@ public final class HandyID {
             case -24 -> throw new HandyIDException("structured_seed_hash_mismatch", "handyid: structured seed integrity check failed");
             case -25 -> throw new HandyIDException("unsupported_seed_config_field", "handyid: unsupported structured seed configuration field");
             case -26 -> throw new HandyIDException("structured_seed_options_conflict", "handyid: explicit options conflict with structured seed configuration");
+            case -36 -> throw new HandyIDException("capacity_overflow", "handyid: capacity exceeds two int64 (128-bit) limit");
+            case -37 -> throw new HandyIDException("cryptographic_seed_required", "handyid: cryptographic mode requires a high-entropy structured seed");
+            case -38 -> throw new HandyIDException("cryptographic_domain", "handyid: cryptographic mode domain is too small");
+            case -39 -> throw new HandyIDException("unsupported_cryptographic_suite", "handyid: unsupported cryptographic suite");
             default -> throw new HandyIDException(
                     "internal", "handyid: internal error (status " + status + ")");
         }

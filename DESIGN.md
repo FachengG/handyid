@@ -137,6 +137,32 @@ segment, encoding is a bijection and the format is **gapless and collision-free*
 slot has exactly one code, every valid code maps to exactly one slot, and no collision
 retry or database look-up is necessary.
 
+### Practical unpredictability with a high-entropy seed
+
+The default permutation is deterministic and derived entirely from the seed.
+When the seed has high entropy (for example, 128 bits or more of random data) and is kept
+secret, an observer who sees a series of issued codes cannot practically predict the
+next code or reconstruct the slot-to-code mapping: each candidate seed defines a
+different permutation, so predicting the next combination reduces to guessing the seed
+itself. This is useful in ordinary business systems such as order numbers, queue
+tickets, or delivery references. Someone who knows their own code and a handful of
+neighboring codes still cannot forge a plausible "next" or "future" code to jump the
+queue, impersonate another order, or guess an unissued ID, and a forged guess
+overwhelmingly decodes to an unrelated slot.
+
+Without `cryptographic=true` this is a **practical barrier, not cryptographic
+security**. The default permutation is not a cryptographic PRP, the algorithm and format
+are public, and anyone who learns the seed can generate and decode every code. Treat the
+seed as a secret in the limited sense above: never ship it to clients, log it, or publish
+it. Do not rely on this property against an attacker who can obtain the seed, and do not
+use codes generated without `cryptographic=true` as authentication tokens. If keyed cryptographic unpredictability or
+token-style identifiers are required, enable the optional **Cryptographic mode** (single
+format V1 extension): it replaces the default permutation with NIST SP 800-38G FF1
+(AES-256, 10 rounds) plus Cycle Walking over the exact legal-ID rank domain, using an
+HKDF-SHA-256-derived key from a high-entropy Structured Seed; see the Cryptographic
+mode extension and security notes below for domain-size, key-management, and review
+limits.
+
 ## Why this alphabet
 
 The default alphabet is:
@@ -1018,7 +1044,7 @@ Commands are documented in [`CONTRIBUTING.md`](CONTRIBUTING.md) and the
     </tr>
     <tr>
       <td align="center">CLI protocol, exit codes, precision</td>
-      <td align="center"><code>cmd/handyID/main_test.go</code> (<code>TestCLIEncodeDecodeValidate</code>, <code>TestCLILargeSlotsStayPreciseInSlotText</code>, <code>TestCLIAlphabetNormalizeVersionHelp</code>, <code>TestCLICustomAlphabet</code>, <code>TestCLIErrors</code>)</td>
+      <td align="center"><code>cmd/handyid/main_test.go</code> (<code>TestCLIEncodeDecodeValidate</code>, <code>TestCLILargeSlotsStayPreciseInSlotText</code>, <code>TestCLIAlphabetNormalizeVersionHelp</code>, <code>TestCLICustomAlphabet</code>, <code>TestCLIErrors</code>)</td>
     </tr>
     <tr>
       <td align="center">Cross-language parity</td>
@@ -1080,7 +1106,7 @@ Commands are documented in [`CONTRIBUTING.md`](CONTRIBUTING.md) and the
     </tr>
     <tr>
       <td align="center">C#</td>
-      <td align="center"><code>bindings/csharp/tests/handyID.Tests.csproj</code></td>
+      <td align="center"><code>bindings/csharp/tests/HandyId.Tests.csproj</code></td>
       <td align="center">.NET 6+ (tests via .NET 8 SDK); C shared library</td>
     </tr>
   </tbody>
@@ -1145,16 +1171,41 @@ The public API is intentionally small and fail-closed:
 
 ## Security notes and non-goals
 
-- **Not a secret, credential, or capability.** Codes are identifiers. Anyone who knows
-  the seed and alphabet can enumerate all codes and decode every code. Do not use
-  possession of a code as authorization; enforce authorization separately. Not suitable
-  for authentication tokens, password-reset tokens, authorization capabilities, or any
-  token that must resist an active attacker.
-- **SHA-256-derived parameters are not secrecy.** The derivation gives deterministic,
-  well-distributed parameters. It is not a MAC, signature, encryption, or password hash;
-  the seed is a namespace parameter, not a secret key. Keep the seed private if you do
-  not want outsiders to generate or decode your codes, but do not rely on the algorithm
-  for confidentiality.
+- **Without `cryptographic=true`: not a secret, credential, or capability.** When
+  `cryptographic=true` is not enabled, codes are identifiers. Anyone who knows the seed
+  and alphabet can enumerate all codes and decode every code. Do not use such codes for
+  authentication tokens, password-reset tokens, authorization capabilities, or any token
+  that must resist an active attacker; enforce authorization separately.
+- **SHA-256-derived parameters are not secrecy.** Without `cryptographic=true` the
+  derivation gives deterministic, well-distributed parameters. It is not a MAC,
+  signature, encryption, or password hash; the seed is a namespace parameter, not a
+  secret key. Keep the seed private if you do not want outsiders to generate or decode
+  your codes, but do not rely on the default algorithm for confidentiality.
+- **Cryptographic mode gives keyed unpredictability, with domain and key limits.**
+  Enabled with a high-entropy Structured Seed, Cryptographic mode uses a dedicated
+  HKDF-SHA-256-derived FF1/AES-256 key and Cycle Walking over the exact legal-ID rank
+  domain. IDs are then keyed pseudorandom identifiers: without the Master Seed an
+  attacker cannot practically predict or forge unobserved IDs within the security bounds
+  allowed by domain size and observation/query volume, so IDs can be used as opaque
+  token-style identifiers when the application also implements authorization,
+  expiry/revocation, replay handling, transport protection, and key rotation. It is not
+  an NIST-certified whole construction, does not enlarge the ID domain (the default
+  4-character segment has only 160,000 values and default 4–12 is about 52 bits, so use
+  longer lengths/larger alphabets for higher-value tokens), does not hide mappings
+  already observed, does not prevent chosen-slot queries against an application
+  endpoint, and fails completely if the Master Seed or derived key leaks.
+- **High-entropy secret seed gives practical unpredictability, not cryptographic
+  security.** With a confidential high-entropy seed, an outsider cannot practically
+  predict the next issued combination or forge a plausible future code, which is enough
+  to deter casual queue-jumping or order spoofing in systems like order numbers and
+  queue tickets. Without `cryptographic=true` this is not a cryptographic guarantee: the construction is public and not crypto-grade, and leaking the seed
+  defeats it completely. The optional Cryptographic mode instead uses FF1/AES-256 plus
+  Cycle Walking over the exact legal-ID rank domain with a dedicated HKDF-derived key,
+  requiring a high-entropy Structured Seed; it is still not an NIST-certified whole
+  construction, it does not enlarge the ID domain or protect already-observed mappings,
+  short IDs remain enumerable, and leaking the Master Seed exposes every mapping. Never
+  expose the seed to clients or logs. See "Practical unpredictability with a high-entropy
+  seed" above and the Cryptographic mode extension below.
 - **Default Basic has no integrity check.** With all optional features disabled, format
   v1 has no checksum; changing a character to another allowed character maps to a
   different valid slot. The optional checksum feature detects accidental input errors but
@@ -1242,7 +1293,7 @@ The guarantees in this document are exercised by:
 - golden vectors (`TestFormatV1GoldenVectors` in `tests/vectors_test.go` and binding tests);
 - CLI protocol, custom alphabet flags, exit codes, and large-slot precision
   (`cmd/handyid/main_test.go`);
-- cross-language parity (`scripts/test-bindings.sh`).
+- cryptographic mode: NIST FF1 vectors, binary FF1 lengths 20..127, exhaustive small-domain Cycle Walking/rank-unrank, domain/seed policy, Structured Seed schema, default output unchanged, golden vectors `testdata/cryptographic_v1_vectors.json`, CLI and cross-language parity (`scripts/test-bindings.sh`).
 
 ## Version support policy
 
@@ -1264,4 +1315,48 @@ The optional feature extensions keep V1 as the only public encoding format and a
 - **Corrections**: explicit distance-1 candidate enumeration + deterministic sort/dedup, validated against length, alphabet, checksum and readability.
 - **Structured Seeds**: `<master_hex32>.<HIDSEED1>.<config_b64url>.<sha256_hex>[.<ed25519_block>]`; canonical JSON config; explicit legacy vs structured detection by the identifier field; 128-bit Master Seed; HKDF-SHA-256 (RFC 5869) domain-separated encoding seed; SHA-256 over canonical core; legacy migration stores legacy material separately for exact reproduction; configuration consistency and unknown-field/version rejection.
 - **Ed25519 signature**: optional fifth block `ed25519:v1:<key_id_b64url>:<signature_b64url>` over domain separator `HandyID-StructuredSeed-Ed25519-v1` plus u32-length-prefixed algorithm/version/keyID/canonical 4-field core; explicit verification states; no changes to IDs/capacity; private keys never embedded.
+- **Cryptographic mode**: optional `Options.Cryptographic` / `{"cryptographic":true}` / `-cryptographic`; requires a high-entropy Structured Seed (128-bit CSPRNG Master Seed; plain legacy seeds and `MigrateLegacySeed` return `cryptographic_seed_required`). The exact legal-ID set (including checksum and readability boundary constraints) is ranked bijectively with `Rank_C`/`Unrank_C`; `slot-1` is permuted by NIST SP 800-38G FF1 (AES-256, 10 rounds, radix=2, length `n=ceil(log2 N)`) and restricted to `[0,N-1]` by Cycle Walking. Dedicated PRP key: HKDF-SHA-256(IKM=Master Seed, salt=`handyid-cryptographic-prp-v1`, info=`handyid-v1-ff1-cyclewalk-v1` || 0x00 || SHA-256(canonical Structured Seed config)); fixed tweak `handyid-v1-cryptographic-prp:ff1-cyclewalk-v1`. Minimum enclosing domain `2^n >= 1,000,000` (NIST SP 800-38G Rev.1 2pd draft), otherwise explicit `cryptographic_domain`; no silent V1 fallback. Capacity unchanged; composes independently with checksum/readability/Enhanced/candidate correction/Ed25519. Structured Seed stores optional `features.cryptographic={"enabled":true,"suite":"ff1-cyclewalk-v1"}` and omits it when disabled so legacy canonical bytes/digests stay identical; unknown suites return `unsupported_cryptographic_suite`. Default output and golden v1 vectors remain unchanged; new vectors live in `testdata/cryptographic_v1_vectors.json`.
 - **Bindings/CLI**: feature flags and `seed` subcommands; two-int64 capacity across C ABI and bindings.
+
+### Cryptographic mode tradeoffs
+
+Cryptographic mode trades generation/decoding time and allocation volume for a keyed
+FF1/AES-256 + Cycle Walking permutation; capacity, external ID layout, determinism, and
+all other features are unchanged.
+
+Measured on 2026-12-27 with `go test -run '^$' -bench 'Benchmark(EncodeSlot|DecodeSlot).*' -benchtime=1s -benchmem ./tests`
+on Apple M3 Pro (darwin/arm64, Go 1.27.5):
+
+| Operation | ns/op | B/op | allocs/op |
+|---|---:|---:|---:|
+| Default encode (`EncodeSlot`) | 87.04 | 8 | 1 |
+| Default decode (`DecodeSlot`) | 94.64 | 0 | 0 |
+| Enhanced encode | 2,220 | 486 | 27 |
+| Cryptographic encode (default alphabet/lengths) | 31,789 | 10,888 | 304 |
+| Cryptographic decode (default alphabet/lengths) | 24,860 | 12,037 | 327 |
+| Enhanced + Cryptographic encode | 35,692 | 8,748 | 229 |
+
+Why the cost differs:
+
+- Each FF1 call performs 10 AES-256 Feistel rounds (AES-CBC-MAC PRF plus expanded round
+  output) over a binary rank of `n = ceil(log2 N)` bits, using `math/big` rank/unrank
+  arithmetic. Cycle Walking adds on average `2^n / N` calls (about 1.04 for the default
+  4–12 domain with `n = 52`, and about 1.15 for Enhanced 4–16 with `n = 64`).
+- Output lengths are also no longer shortest-first: Cycle Walking/rank permutes the full
+  legal-ID domain, so IDs are predominantly at the configured maximum length (about
+  95% at 12 characters for the default 4–12 range); callers that need short fixed-length
+  IDs should configure fixed length bounds deliberately.
+- The current implementation allocates per-round buffers and big integers; the table's
+  `B/op` / `allocs/op` show this clearly. Buffer reuse or preallocation could improve
+  throughput later without changing outputs or the format, but is optional because tens
+  of microseconds per ID is still practical for order/token/device-ID issuance and
+  decoding on servers and field tools.
+- Structured Seed construction/HKDF key derivation happens once per generator
+  construction, not per encode/decode call. Cryptographic mode adds no runtime
+  randomness and remains deterministic for a fixed Master Seed, configuration, and
+  slot.
+- Because the domain is not enlarged, short IDs remain limited by domain size and
+  observation/query volume (birthday-type bounds) regardless of the key length; use
+  longer lengths or a larger alphabet for higher-value tokens. The feature is opt-in
+  because callers that do not need keyed unpredictability should keep the much faster
+  default permutation.

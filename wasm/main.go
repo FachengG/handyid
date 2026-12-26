@@ -137,6 +137,12 @@ func errorCode(err error) string {
 		return "malformed_signature_block"
 	case errors.Is(err, handyid.ErrCapacityOverflow):
 		return "capacity_overflow"
+	case errors.Is(err, handyid.ErrCryptographicSeedRequired):
+		return "cryptographic_seed_required"
+	case errors.Is(err, handyid.ErrCryptographicDomain):
+		return "cryptographic_domain"
+	case errors.Is(err, handyid.ErrUnsupportedCryptographicSuite):
+		return "unsupported_cryptographic_suite"
 	default:
 		return "internal"
 	}

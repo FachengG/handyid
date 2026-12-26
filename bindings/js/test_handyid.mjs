@@ -203,4 +203,48 @@ assert.equal(handyid.seedRemoveSignature(signedSeed).seed, structuredSeed);
 // Signing never changes generated IDs.
 assert.equal(handyid.seedEncode(signedSeed, 42n), seededCode);
 
+// Cryptographic mode (requires a high-entropy Structured Seed).
+const cryptoVectors = JSON.parse(
+  await readFile(new URL("testdata/cryptographic_v1_vectors.json", root), "utf8"),
+);
+for (const vector of cryptoVectors.vectors) {
+  const options = { cryptographic: true };
+  if (vector.enhanced) options.enhanced = true;
+  if (vector.checksum) options.checksum = true;
+  if (vector.readability) {
+    options.readability = true;
+    options.maxConsecutiveSame = vector.readability_max_consecutive_same;
+  }
+  const cryptoSeed = handyid.structureSeed(
+    vector.master_seed_hex,
+    vector.alphabet || undefined,
+    {
+      minLength: vector.min_length,
+      maxLength: vector.max_length,
+      ...options,
+    },
+  );
+  assert.equal(handyid.inspectSeed(cryptoSeed).configuration.features.cryptographic.suite, "ff1-cyclewalk-v1");
+  const generator = handyid.alphabetWithFeatures(cryptoSeed, vector.alphabet || undefined, {
+    minLength: vector.min_length,
+    maxLength: vector.max_length,
+    ...options,
+  });
+  assert.equal(typeof generator, "string");
+  for (const entry of vector.slots) {
+    const slot = BigInt(entry.slot);
+    if (slot > 9223372036854775807n) continue;
+    assert.equal(handyid.seedEncode(cryptoSeed, slot), entry.code);
+    assert.equal(handyid.seedDecode(cryptoSeed, entry.code), slot);
+  }
+}
+assert.throws(
+  () => handyid.encodeWithFeatures("legacy-seed", 1n, undefined, { cryptographic: true }),
+  (error) => error instanceof HandyIDError && error.code === "cryptographic_seed_required",
+);
+assert.throws(
+  () => handyid.capacityForOptions(undefined, { cryptographic: true, minLength: 4, maxLength: 4 }),
+  (error) => error instanceof HandyIDError && error.code === "cryptographic_domain",
+);
+
 console.log("javascript wasm bindings: ok");

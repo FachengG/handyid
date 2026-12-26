@@ -10,8 +10,7 @@ with fewer mistakes.**
 inspection slips, maintenance logs). Codes start at four characters by default, avoid
 look-alike glyphs, and map back to their slot without a database.
 
-The C shared library embeds the **Go-compiled native core**: the Feistel permutation,
-SHA-256 alphabet shuffle, validation and inverse run as compiled machine code. There is
+The C shared library embeds the **Go-compiled native core**: the default Feistel permutation (or cryptographic mode's FF1/AES-256 + Cycle Walking), SHA-256 alphabet shuffle, validation and inverse run as compiled machine code. There is
 no Go toolchain or runtime dependency for consumers — just a small self-contained shared
 library and a plain C header.
 
@@ -167,7 +166,7 @@ Complete API documentation (GitHub): https://github.com/FachengG/handyid/blob/ma
 
 The C ABI exposes the following optional features (disabled by default): `handyid_capacity_for_options`, `handyid_capacity_for_options_128` (`high`/`low` int64 halves when > int64), `handyid_shuffled_alphabet_with_features`, `handyid_encode_with_features`, `handyid_decode_with_features`, `handyid_validate_code_with_features`, `handyid_validate_checksum`, `handyid_suggest_corrections_json`, profile functions, Structured Seed functions (`handyid_seed_structure/generate/migrate/inspect_json/encode/decode/validate`), and optional Ed25519 functions (`handyid_seed_keygen/sign/verify_json/remove_signature`).
 
-Feature settings are passed as JSON, e.g. `{"enhanced":true}` or `{"checksum":{"enabled":true,"version":1}}`; empty/NULL disables all features and matches original V1. See [handyid.h](handyid.h) and [Optional Features](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.md).
+Feature settings are passed as JSON, e.g. `{"enhanced":true}`, `{"cryptographic":true}` (requires a Structured Seed with a 128-bit Master Seed; with master `"000102030405060708090a0b0c0d0e0f"`, slot 1 encodes to `"PTPHtneHR3j3"`) or `{"checksum":{"enabled":true,"version":1}}`; empty/NULL disables all features and matches original V1. See [handyid.h](handyid.h) and [Optional Features](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.md). With a high-entropy Structured Seed and a sufficiently large domain, Cryptographic mode IDs can be used as opaque token-style identifiers when the application also implements authorization, expiry/revocation, and key rotation.
 
 
 ## API summary

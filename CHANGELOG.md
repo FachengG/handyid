@@ -4,6 +4,38 @@ All notable changes to `handyid` are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.0.7] - 2026-12-27
+
+### Added (all optional features; disabled by default)
+- Optional **Cryptographic mode** (`cryptographic=true` / `{"cryptographic":true}` /
+  `-cryptographic`): preserves the existing external layout, alphabet, length segments,
+  checksum, readability, Structured Seed and signature behavior while replacing the
+  existing deterministic permutation with NIST SP 800-38G FF1 (AES-256, 10 rounds,
+  binary radix) plus Cycle Walking over the exact legal-ID rank domain.
+- Exact `Rank_C` / `Unrank_C` over the full legal ID set including checksum and
+  readability boundary constraints; capacity is unchanged and the mode composes
+  independently with checksum, readability, Enhanced, candidate correction and Ed25519.
+- Dedicated PRP key derivation: HKDF-SHA-256 from the Structured Seed 128-bit Master
+  Seed with salt `handyid-cryptographic-prp-v1`, info `handyid-v1-ff1-cyclewalk-v1` plus
+  canonical configuration digest; fixed FF1 tweak; legacy and migrated legacy seeds are
+  rejected with `cryptographic_seed_required`.
+- Explicit minimum-domain policy `2^n >= 1,000,000` (NIST SP 800-38G Rev.1 2pd draft)
+  with `cryptographic_domain` error and no silent fallback to V1; Structured Seed
+  `features.cryptographic={"enabled":true,"suite":"ff1-cyclewalk-v1"}`, omitted when
+  disabled so legacy canonical bytes and digests remain unchanged; unknown suites return
+  `unsupported_cryptographic_suite`.
+- Go API (`Options.Cryptographic`, `CryptographicOptions`, `Format` metadata), CLI flag,
+  C ABI error codes, and Python/JS/C/C++/Java/C# bindings support and parity tests.
+- Golden vectors in `testdata/cryptographic_v1_vectors.json`; FF1 NIST vector tests,
+  binary FF1 length tests, exhaustive small-domain Cycle Walking and rank/unrank tests,
+  domain/seed policy tests, Structured Seed/Profile/signature composition tests and CLI
+  tests.
+
+### Unchanged
+- Default Basic/Enhanced outputs, capacities, golden vectors, legacy seed
+  handling and Structured Seed serialization for configurations without cryptographic
+  mode remain byte-for-byte compatible.
+
 ## [1.0.6] - 2026-12-26
 
 ### Changed

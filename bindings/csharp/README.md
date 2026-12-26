@@ -116,8 +116,7 @@ Console.WriteLine(Generator.TotalSlots);          // 4311578947360000
   look-alike glyphs and confusing case pairs (`0/O/o`, `1/I/i/L/l`, `2/Z/z`, `6/G/b`,
   `8/B`, `9/g`, `S/s`, `U/u`, `V/v`, `K/k`); manual-entry errors include the configured
   alphabet and length range.
-- **Deterministic, reversible, collision-free** — exact Feistel inverse; no runtime
-  randomness, salt or collision retry.
+- **Deterministic, reversible, collision-free** — exact inverse (default Feistel or cryptographic FF1); no runtime randomness, salt or collision retry.
 - **Customizable** — optional custom printable-ASCII alphabet and custom length bounds
   (`1..32`, int64-safe) on every operation.
 - **Cross-language golden vectors** — verified against the same frozen vectors as Go,
@@ -126,6 +125,8 @@ Console.WriteLine(Generator.TotalSlots);          // 4311578947360000
 ### Optional features (off by default)
 
 Enhanced mode: `Generator.EncodeWithFeatures(seed, slot, settingsJson: Generator.EnhancedSettings)`.
+
+Cryptographic mode: `Generator.StructureSeed(masterHex, settingsJson: Generator.CryptographicSettings)`, then `Generator.SeedEncode(structuredSeed, slot)` / `SeedDecode`; requires a high-entropy Structured Seed. Example: `Generator.SeedEncode(Generator.StructureSeed("000102030405060708090a0b0c0d0e0f", settingsJson: Generator.CryptographicSettings), 1)` returns `"PTPHtneHR3j3"`. With a high-entropy Structured Seed and a sufficiently large domain, Cryptographic mode IDs can be used as opaque token-style identifiers when the application also implements authorization, expiry/revocation, and key rotation.
 
 ### Feature examples
 
@@ -156,7 +157,7 @@ if (Generator.SeedDecode(signed, Generator.SeedEncode(signed, 42)) != 42
 
 Complete API documentation (GitHub): https://github.com/FachengG/handyid/blob/main/bindings/csharp/README.md
 
-The following optional features are disabled by default: `CapacityForOptions`, `CapacityForOptions128` (two-int64 `Int128` for values above int64), `EncodeWithFeatures`, `DecodeWithFeatures`, `ValidateCodeWithFeatures`, `ValidCodeWithFeatures`, `ValidateChecksum`, `SuggestCorrectionsJson`, profile helpers, Structured Seed helpers (`StructureSeed`, `GenerateSeed`, `MigrateLegacySeed`, `InspectSeedJson`, `SeedEncode`, `SeedDecode`, `SeedValidate`), and optional Ed25519 helpers (`Keygen`, `SeedSign`, `SeedVerifyJson`, `SeedRemoveSignature`). Requires .NET 8+. Settings constants: `ChecksumSettings`, `EnhancedSettings`, `ReadabilityDefaultSettings`. Full config: [Optional Features](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.md).
+The following optional features are disabled by default: `CapacityForOptions`, `CapacityForOptions128` (two-int64 `Int128` for values above int64), `EncodeWithFeatures`, `DecodeWithFeatures`, `ValidateCodeWithFeatures`, `ValidCodeWithFeatures`, `ValidateChecksum`, `SuggestCorrectionsJson`, profile helpers, Structured Seed helpers (`StructureSeed`, `GenerateSeed`, `MigrateLegacySeed`, `InspectSeedJson`, `SeedEncode`, `SeedDecode`, `SeedValidate`), and optional Ed25519 helpers (`Keygen`, `SeedSign`, `SeedVerifyJson`, `SeedRemoveSignature`). Requires .NET 8+. Settings constants: `ChecksumSettings`, `EnhancedSettings`, `CryptographicSettings`, `ReadabilityDefaultSettings`. Full config: [Optional Features](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.md).
 
 
 ## API summary

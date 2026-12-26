@@ -17,9 +17,10 @@ Language guides: [C](c/README.md), [C++](cpp/README.md), [Python](python/README.
 delivery, inspection, and repair work often still depend on people writing identifiers by
 hand. `handyid` exists to reduce the probability of human transcription error in those
 moments: codes are short, use a look-alike-free case-sensitive alphabet, scatter
-sequential slots (a visual side effect, not security), and map back to slots
-deterministically without a database. Invalid-code errors list the allowed alphabet as a
-manual-entry check so a misread glyph or wrong case is easier to spot.
+sequential slots (in the default feature set this is visually helpful but not a security
+guarantee; enable Cryptographic mode for keyed FF1/AES-256 unpredictability), and map back
+to slots deterministically without a database. Invalid-code errors list the allowed
+alphabet as a manual-entry check so a misread glyph or wrong case is easier to spot.
 
 All examples use the documented seed `"42"`:
 
@@ -165,7 +166,7 @@ handyid validate -seed 42 -code JaD3x
 
 ## Optional features
 
-Optional features: checksum, readability, candidate corrections, local profiles, Structured Seeds, two-int64 capacity (128-bit limit), and optional Ed25519 Structured Seed signatures. These features are disabled by default; behavior is unchanged unless explicitly enabled. See each language guide for exact signatures and [Optional Features](../docs/FEATURES.md) for configuration, Structured Seed format, signature states, capacity, and security notes.
+Optional features: checksum, readability, candidate corrections, local profiles, Structured Seeds, two-int64 capacity (128-bit limit), optional Ed25519 Structured Seed signatures, and the optional Cryptographic mode (FF1/AES-256 + Cycle Walking over the exact legal-ID rank domain, requiring a high-entropy Structured Seed). These features are disabled by default; behavior is unchanged unless explicitly enabled. With Cryptographic mode and a sufficient domain, IDs are cryptographically unpredictable and can be used as opaque token-style identifiers when the application implements authorization, expiry/revocation, and key rotation; see [Optional Features](../docs/FEATURES.md) for configuration, Structured Seed format, signature states, capacity, and security notes.
 
 ## Artifact matrix
 
@@ -210,7 +211,7 @@ module.
     </tr>
     <tr>
       <td align="center">C ABI shared library</td>
-      <td align="center">CI artifact <code>dist/c/&lt;os&gt;-&lt;arch&gt;/libhandyid.{dylib,so}</code> / <code>handyID.dll</code>; header <code>bindings/c/handyid.h</code> (published as <code>dist/c/handyid.h</code>)</td>
+      <td align="center">CI artifact <code>dist/c/&lt;os&gt;-&lt;arch&gt;/libhandyid.{dylib,so}</code> / <code>handyid.dll</code>; header <code>bindings/c/handyid.h</code> (published as <code>dist/c/handyid.h</code>)</td>
       <td align="center">C, C++, Rust, Ruby FFI, LuaJIT, Python <code>ctypes</code>, other FFI consumers</td>
     </tr>
     <tr>
@@ -225,12 +226,12 @@ module.
     </tr>
     <tr>
       <td align="center">JavaScript/TypeScript WASM bridge</td>
-      <td align="center"><code>dist/wasm/handyid-js.wasm</code> + <code>dist/wasm/wasm_exec.js</code> + <code>bindings/js/handyid.mjs</code> + <code>bindings/js/handyID.d.ts</code></td>
+      <td align="center"><code>dist/wasm/handyid-js.wasm</code> + <code>dist/wasm/wasm_exec.js</code> + <code>bindings/js/handyid.mjs</code> + <code>bindings/js/handyid.d.ts</code></td>
       <td align="center">Node.js 18+ ESM and browsers</td>
     </tr>
     <tr>
       <td align="center">TypeScript / npm package</td>
-      <td align="center"><code>bindings/js/package.json</code> + <code>handyid.mjs</code> + <code>handyID.d.ts</code> + <code>README.md</code> + <code>README.zh-CN.md</code>; <code>scripts/package-js.sh</code> stages the release tarball with bundled <code>handyid-js.wasm</code> + <code>wasm_exec.js</code></td>
+      <td align="center"><code>bindings/js/package.json</code> + <code>handyid.mjs</code> + <code>handyid.d.ts</code> + <code>README.md</code> + <code>README.zh-CN.md</code>; <code>scripts/package-js.sh</code> stages the release tarball with bundled <code>handyid-js.wasm</code> + <code>wasm_exec.js</code></td>
       <td align="center">Node.js 18+ and TypeScript consumers</td>
     </tr>
     <tr>
@@ -245,12 +246,12 @@ module.
     </tr>
     <tr>
       <td align="center">Java binding</td>
-      <td align="center"><code>bindings/java/src/handyID/handyID.java</code> + CI-built <code>dist/java/handyid.jar</code></td>
+      <td align="center"><code>bindings/java/src/handyid/HandyID.java</code> + CI-built <code>dist/java/handyid.jar</code></td>
       <td align="center">JDK 22+ (<code>java.lang.foreign</code>)</td>
     </tr>
     <tr>
       <td align="center">C# binding</td>
-      <td align="center"><code>bindings/csharp/src/handyID.cs</code> (+ <code>handyID.csproj</code>)</td>
+      <td align="center"><code>bindings/csharp/src/HandyID.cs</code> (+ <code>HandyId.csproj</code>)</td>
       <td align="center">.NET 6+ (P/Invoke; tests via .NET 8 SDK)</td>
     </tr>
   </tbody>

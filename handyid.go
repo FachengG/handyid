@@ -2,8 +2,8 @@
 //
 // The implementation lives in internal/handyid. Existing format v1 APIs are
 // preserved; optional features (checksum, readability, corrections, local
-// profiles, Structured Seeds, optional Ed25519 signatures) are disabled by
-// default.
+// profiles, Structured Seeds, optional Ed25519 signatures, and the optional
+// Cryptographic mode) are disabled by default.
 package handyid
 
 import (
@@ -38,6 +38,7 @@ type SignatureVerificationState = core.SignatureVerificationState
 type StructuredSeed = core.StructuredSeed
 type StructuredSeedChecksumConfig = core.StructuredSeedChecksumConfig
 type StructuredSeedConfig = core.StructuredSeedConfig
+type StructuredSeedCryptographicConfig = core.StructuredSeedCryptographicConfig
 type StructuredSeedFeatureToggle = core.StructuredSeedFeatureToggle
 type StructuredSeedFeatures = core.StructuredSeedFeatures
 type StructuredSeedReadabilityConfig = core.StructuredSeedReadabilityConfig
@@ -58,6 +59,13 @@ const CorrectionOpNonAdjacentSwap = core.CorrectionOpNonAdjacentSwap
 const CorrectionOpSubstitution = core.CorrectionOpSubstitution
 const CorrectionUniqueCandidate = core.CorrectionUniqueCandidate
 const CorrectionValid = core.CorrectionValid
+const CryptographicAlgorithm = core.CryptographicAlgorithm
+const CryptographicKeyBytes = core.CryptographicKeyBytes
+const CryptographicMinDomain = core.CryptographicMinDomain
+const CryptographicRounds = core.CryptographicRounds
+const CryptographicSuite = core.CryptographicSuite
+const CryptographicTweak = core.CryptographicTweak
+const CryptographicVersion = core.CryptographicVersion
 const FormatVersion = core.FormatVersion
 const MaxLength = core.MaxLength
 const MinLength = core.MinLength
@@ -90,6 +98,8 @@ var ErrCapacityOverflow = core.ErrCapacityOverflow
 
 var ErrChecksumMismatch = core.ErrChecksumMismatch
 var ErrChecksumNotEnabled = core.ErrChecksumNotEnabled
+var ErrCryptographicDomain = core.ErrCryptographicDomain
+var ErrCryptographicSeedRequired = core.ErrCryptographicSeedRequired
 var ErrExhausted = core.ErrExhausted
 var ErrInvalidAlphabet = core.ErrInvalidAlphabet
 var ErrInvalidCharacter = core.ErrInvalidCharacter
@@ -115,6 +125,7 @@ var ErrUnknownFormatVersion = core.ErrUnknownFormatVersion
 var ErrUnknownKeyID = core.ErrUnknownKeyID
 var ErrUnsupportedChecksumBase = core.ErrUnsupportedChecksumBase
 var ErrUnsupportedChecksumVersion = core.ErrUnsupportedChecksumVersion
+var ErrUnsupportedCryptographicSuite = core.ErrUnsupportedCryptographicSuite
 var ErrUnsupportedEncodingAlgorithm = core.ErrUnsupportedEncodingAlgorithm
 var ErrUnsupportedSeedConfigField = core.ErrUnsupportedSeedConfigField
 var ErrUnsupportedSeedVersion = core.ErrUnsupportedSeedVersion
@@ -123,6 +134,8 @@ var ErrUnsupportedSignatureVersion = core.ErrUnsupportedSignatureVersion
 var TotalSlots = core.TotalSlots
 
 func BasicOptions() Options { return core.BasicOptions() }
+
+func CryptographicOptions() Options { return core.CryptographicOptions() }
 
 func CanonicalStructuredConfig(options Options) (StructuredSeedConfig, error) {
 	return core.CanonicalStructuredConfig(options)

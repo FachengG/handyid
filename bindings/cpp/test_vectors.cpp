@@ -363,6 +363,17 @@ int main() {
     }
     assert(handyid::decodeWithFeatures("enhanced-legacy", enhancedCode, "", 0, 0,
                                        "{\"enhanced\":true}") == 42);
+    const std::string cryptoSeed = handyid::structureSeed(
+        "000102030405060708090a0b0c0d0e0f", "", 0, 0, "{\"cryptographic\":true}");
+    assert(handyid::seedEncode(cryptoSeed, 42) == "5aar3JeTT4TD");
+    assert(handyid::seedDecode(cryptoSeed, "5aar3JeTT4TD") == 42);
+    assert(handyid::inspectSeedJson(cryptoSeed).find("ff1-cyclewalk-v1") != std::string::npos);
+    try {
+        (void)handyid::encodeWithFeatures("legacy-seed", 1, "", 0, 0, "{\"cryptographic\":true}");
+        assert(false && "legacy seed must not enable cryptographic mode");
+    } catch (const handyid::Error& error) {
+        assert(error.code() == "cryptographic_seed_required");
+    }
     const std::string structured = handyid::structureSeed("0123456789abcdef", "", 0, 0,
                                                           "{\"enhanced\":true}");
     const std::string seededCode = handyid::seedEncode(structured, 42);

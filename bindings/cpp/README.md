@@ -6,8 +6,7 @@ English | [简体中文](README.zh-CN.md)
 with fewer mistakes.**
 
 Header-only C++17 wrapper around the Go-compiled `handyid` C shared library. The core
-arithmetic (deterministic alphabet shuffle + four-round Feistel permutation) runs as
-compiled Go machine code, giving fast, collision-free encoding and exact reverse lookup
+arithmetic (deterministic alphabet shuffle + four-round Feistel permutation by default; optional FF1/AES-256 + Cycle Walking with `cryptographic=true`) runs as compiled Go machine code, giving fast, collision-free encoding and exact reverse lookup
 for handwritten-ID workflows: IoT labels, farm records, takeaway tickets, clothing labels,
 outdoor delivery and inspection slips, maintenance logs.
 
@@ -119,8 +118,7 @@ int main() {
   look-alike glyphs and confusing case pairs (`0/O/o`, `1/I/i/L/l`, `2/Z/z`, `6/G/b`,
   `8/B`, `9/g`, `S/s`, `U/u`, `V/v`, `K/k`); manual-entry errors include the allowed
   alphabet and length range.
-- **Deterministic, reversible, collision-free** — exact Feistel inverse; same seed + slot
-  always yields the same code; no runtime randomness or retry loop.
+- **Deterministic, reversible, collision-free** — exact inverse (default Feistel or cryptographic FF1); same seed + slot always yields the same code; no runtime randomness or retry loop.
 - **Customizable** — custom printable-ASCII alphabet and length bounds (`1..32`,
   int64-safe) per `Generator`.
 - **Header-only C++17** — thin RAII/exception wrapper over the C ABI; no C++ runtime
@@ -131,6 +129,8 @@ int main() {
 ### Optional features (off by default)
 
 Enhanced mode: `handyid::encodeWithFeatures(seed, slot, {}, 0, 0, "{\"enhanced\":true}")`.
+
+Cryptographic mode: `handyid::structureSeed(masterHex, "", 0, 0, "{\"cryptographic\":true}")`, then `handyid::seedEncode(structuredSeed, slot)` / `seedDecode`; requires a high-entropy Structured Seed. Example: `handyid::seedEncode(handyid::structureSeed("000102030405060708090a0b0c0d0e0f", "", 0, 0, "{\"cryptographic\":true}"), 1)` returns `"PTPHtneHR3j3"`. With a high-entropy Structured Seed and a sufficiently large domain, Cryptographic mode IDs can be used as opaque token-style identifiers when the application also implements authorization, expiry/revocation, and key rotation.
 
 ### Feature examples
 
@@ -152,7 +152,7 @@ if (handyid::seedVerifyJson(signed_seed, keys.publicKey).find("\"valid\"") == st
 
 Complete API documentation (GitHub): https://github.com/FachengG/handyid/blob/main/bindings/cpp/README.md
 
-The C++ wrapper exposes the following optional features (disabled by default): `FeatureGenerator(seed, alphabet, minLength, maxLength, settingsJson)`, `capacityForOptions`, `capacityForOptions128`, `encodeWithFeatures`, `decodeWithFeatures`, `validCodeWithFeatures`, `validateChecksum`, `suggestCorrectionsJson`, profile helpers, Structured Seed helpers (`structureSeed`, `generateSeed`, `migrateLegacySeed`, `inspectSeedJson`, `seedEncode`, `seedDecode`, `seedValidate`) and optional Ed25519 helpers (`ed25519Keygen`, `seedSign`, `seedVerifyJson`, `seedRemoveSignature`). Settings JSON: `{"enhanced":true}`, `{"checksum":{"enabled":true}}`, etc. See [Optional Features](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.md).
+The C++ wrapper exposes the following optional features (disabled by default): `FeatureGenerator(seed, alphabet, minLength, maxLength, settingsJson)`, `capacityForOptions`, `capacityForOptions128`, `encodeWithFeatures`, `decodeWithFeatures`, `validCodeWithFeatures`, `validateChecksum`, `suggestCorrectionsJson`, profile helpers, Structured Seed helpers (`structureSeed`, `generateSeed`, `migrateLegacySeed`, `inspectSeedJson`, `seedEncode`, `seedDecode`, `seedValidate`) and optional Ed25519 helpers (`ed25519Keygen`, `seedSign`, `seedVerifyJson`, `seedRemoveSignature`). Settings JSON: `{"enhanced":true}`, `{"cryptographic":true}`, `{"checksum":{"enabled":true}}`, etc. See [Optional Features](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.md).
 
 
 ## API summary

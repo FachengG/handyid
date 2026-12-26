@@ -123,6 +123,8 @@ public class Main {
 
 Enhanced 模式：`HandyID.encodeWithFeatures(seed, slot, null, 0, 0, HandyID.ENHANCED_SETTINGS)`。
 
+Cryptographic 模式：`HandyID.structureSeed(masterHex, null, 0, 0, HandyID.CRYPTOGRAPHIC_SETTINGS)`，再用 `HandyID.seedEncode(structuredSeed, slot)` / `seedDecode`；要求高熵 Structured Seed。示例：`HandyID.seedEncode(HandyID.structureSeed("000102030405060708090a0b0c0d0e0f", null, 0, 0, HandyID.CRYPTOGRAPHIC_SETTINGS), 1)` 返回 `"PTPHtneHR3j3"`。 使用高熵 Structured Seed 且域足够大时，Cryptographic 模式 ID 可在应用自行实现授权、过期/撤销与密钥轮换的前提下用作令牌类不透明标识符。
+
 ### 功能示例
 
 ```java
@@ -150,7 +152,7 @@ if (HandyID.seedDecode(signed, HandyID.seedEncode(signed, 42)) != 42) {
 
 完整 API 文档（GitHub）：https://github.com/FachengG/handyid/blob/main/bindings/java/README.zh-CN.md
 
-`HandyID` 以下可选功能默认关闭： `capacityForOptions`、`capacityForOptions128`、`alphabetWithFeatures`、`encodeWithFeatures`、`decodeWithFeatures`、`validateCodeWithFeatures`、`validCodeWithFeatures`、`validateChecksum`、`suggestCorrectionsJSON`、Profile、Structured Seed（`structureSeed`、`generateSeed`、`migrateLegacySeed`、`inspectSeedJSON`、`seedEncode`、`seedDecode`、`seedValidate`）以及可选 Ed25519（`keygen`、`seedSign`、`seedVerifyJSON`、`seedRemoveSignature`）。功能配置 JSON 常量：`CHECKSUM_SETTINGS`、`ENHANCED_SETTINGS`、`READABILITY_DEFAULT_SETTINGS`。详见 [可选功能文档](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.zh-CN.md)。
+`HandyID` 以下可选功能默认关闭： `capacityForOptions`、`capacityForOptions128`、`alphabetWithFeatures`、`encodeWithFeatures`、`decodeWithFeatures`、`validateCodeWithFeatures`、`validCodeWithFeatures`、`validateChecksum`、`suggestCorrectionsJSON`、Profile、Structured Seed（`structureSeed`、`generateSeed`、`migrateLegacySeed`、`inspectSeedJSON`、`seedEncode`、`seedDecode`、`seedValidate`）以及可选 Ed25519（`keygen`、`seedSign`、`seedVerifyJSON`、`seedRemoveSignature`）。功能配置 JSON 常量：`CHECKSUM_SETTINGS`、`ENHANCED_SETTINGS`、`CRYPTOGRAPHIC_SETTINGS`、`READABILITY_DEFAULT_SETTINGS`。详见 [可选功能文档](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.zh-CN.md)。
 
 
 ## API 概览

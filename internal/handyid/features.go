@@ -83,12 +83,22 @@ var (
 	// ErrInvalidMasterSeed is returned when user-supplied master seed material
 	// is not exactly 128 bits (16 bytes, or 32 lowercase hex characters).
 	ErrInvalidMasterSeed = errors.New("handyid: master seed must be exactly 128 bits")
+	// ErrCryptographicSeedRequired is returned when Cryptographic mode is
+	// requested without a high-entropy Structured Seed (128-bit Master Seed),
+	// or with a seed migrated from legacy seed material.
+	ErrCryptographicSeedRequired = errors.New("handyid: cryptographic mode requires a high-entropy structured seed")
+	// ErrCryptographicDomain is returned when the enclosing binary FF1 domain
+	// is smaller than the required minimum (2^n < 1,000,000).
+	ErrCryptographicDomain = errors.New("handyid: cryptographic mode domain is too small")
+	// ErrUnsupportedCryptographicSuite is returned for an unknown or
+	// unsupported cryptographic suite identifier in a Structured Seed.
+	ErrUnsupportedCryptographicSuite = errors.New("handyid: unsupported cryptographic suite")
 )
 
 // featureOptionsEnabled reports whether any optional feature is explicitly
 // enabled. When false, all existing format v1 paths run unchanged.
 func featureOptionsEnabled(options Options) bool {
-	if options.Enhanced {
+	if options.Enhanced || options.Cryptographic {
 		return true
 	}
 	checksum := options.Checksum != nil && options.Checksum.Enabled
@@ -162,6 +172,7 @@ type featureConfig struct {
 	checksumVersion int
 	checksum        *checksumContext
 	readability     *readabilityPlan
+	cryptographic   bool
 	checksumWidth   int
 	minDataWidth    int
 	maxDataWidth    int
@@ -199,6 +210,22 @@ func validateFeatureDataSpace(base int64, minData, maxData int) error {
 	return nil
 }
 
+// validateOptionsForConfig validates Options without constructing a
+// generator or requiring secret seed material. It is used for canonical
+// Structured Seed validation.
+func validateOptionsForConfig(options Options) error {
+	if featureOptionsEnabled(options) {
+		_, _, _, _, err := buildFeatureConfig(options)
+		return err
+	}
+	minLength, maxLength, err := resolveLengths(options.MinLength, options.MaxLength)
+	if err != nil {
+		return err
+	}
+	_, _, _, err = validateAlphabet(options.Alphabet, minLength, maxLength)
+	return err
+}
+
 // buildFeatureConfig validates Options with at least one optional feature
 // enabled and computes the effective data width range and capacity.
 func buildFeatureConfig(options Options) (*featureConfig, int, int, *big.Int, error) {
@@ -230,11 +257,12 @@ func buildFeatureConfig(options Options) (*featureConfig, int, int, *big.Int, er
 	base := int64(len(alphabet))
 	checksumEnabled := options.Checksum != nil && options.Checksum.Enabled
 	readabilityEnabled := options.Readability != nil && options.Readability.Enabled
-	if !checksumEnabled && !readabilityEnabled {
+	cryptographicEnabled := options.Cryptographic
+	if !checksumEnabled && !readabilityEnabled && !cryptographicEnabled {
 		return nil, 0, 0, nil, errors.New("handyid: internal feature config requires an enabled feature")
 	}
 
-	config := &featureConfig{checksumEnabled: checksumEnabled}
+	config := &featureConfig{checksumEnabled: checksumEnabled, cryptographic: cryptographicEnabled}
 	var minData, maxData int
 	if checksumEnabled {
 		if minLength < 2 {
@@ -301,6 +329,15 @@ func buildFeatureConfig(options Options) (*featureConfig, int, int, *big.Int, er
 	if total.BitLen() > 127 {
 		return nil, 0, 0, nil, fmt.Errorf("%w: computed capacity %s", ErrCapacityOverflow, total)
 	}
+	if cryptographicEnabled {
+		bits := new(big.Int).Sub(total, big.NewInt(1)).BitLen()
+		domain := new(big.Int).Lsh(big.NewInt(1), uint(bits))
+		if bits < 2 || domain.Cmp(big.NewInt(CryptographicMinDomain)) < 0 {
+			return nil, 0, 0, nil, fmt.Errorf(
+				"%w: %s legal IDs needs binary FF1 domain 2^%d = %s, below minimum %d",
+				ErrCryptographicDomain, total.String(), bits, domain.String(), CryptographicMinDomain)
+		}
+	}
 	return config, minLength, maxLength, total, nil
 }
 
@@ -319,8 +356,11 @@ func deriveFeatureCoeffs(seed string) [feistelRounds]roundCoeffs {
 	return coeffs
 }
 
-// newFeatureGenerator builds a Generator with optional features enabled.
-func newFeatureGenerator(seed string, options Options) (*Generator, error) {
+// newFeatureGenerator builds a Generator with optional features enabled. When
+// Cryptographic mode is enabled, cryptoMasterSeed must be the Structured
+// Seed's 128-bit Master Seed and cryptoConfigDigest its canonical
+// configuration SHA-256 digest.
+func newFeatureGenerator(seed string, options Options, cryptoMasterSeed, cryptoConfigDigest []byte) (*Generator, error) {
 	if err := ValidateSeed(seed); err != nil {
 		return nil, err
 	}
@@ -364,7 +404,7 @@ func newFeatureGenerator(seed string, options Options) (*Generator, error) {
 		format.ForbiddenPatternsCount = len(config.readability.options.ForbiddenPatterns)
 		format.CheckChecksumBoundary = config.readability.checkBoundary
 	}
-	return &Generator{
+	generator := &Generator{
 		seed:         seed,
 		baseAlphabet: baseAlphabet,
 		alphabet:     shuffleAlphabet(baseAlphabet, seed),
@@ -376,7 +416,26 @@ func newFeatureGenerator(seed string, options Options) (*Generator, error) {
 		format:       format,
 		features:     config,
 		featureTotal: totalBig,
-	}, nil
+	}
+	if config.cryptographic {
+		if len(cryptoMasterSeed) != StructuredSeedRandomBytes {
+			return nil, fmt.Errorf("%w: use a Structured Seed with a 128-bit Master Seed", ErrCryptographicSeedRequired)
+		}
+		crypto, err := newCryptographicCipher(cryptoMasterSeed, cryptoConfigDigest)
+		if err != nil {
+			return nil, err
+		}
+		bits := new(big.Int).Sub(totalBig, big.NewInt(1)).BitLen()
+		generator.crypto = crypto
+		generator.cryptoBits = bits
+		format.Cryptographic = true
+		format.CryptographicSuite = CryptographicSuite
+		format.CryptographicAlgorithm = CryptographicAlgorithm
+		format.CryptographicRounds = CryptographicRounds
+		format.CryptographicDomainBits = bits
+		generator.format = format
+	}
+	return generator, nil
 }
 
 func (g *Generator) attachChecksum(data string) string {
@@ -472,9 +531,10 @@ func ValidateChecksum(code string, options Options) (ChecksumValidation, error) 
 // bindings and CLI helpers. Unknown fields are ignored for forward
 // compatibility.
 type featureSettingsJSON struct {
-	Enhanced    bool                `json:"enhanced,omitempty"`
-	Checksum    *ChecksumOptions    `json:"checksum,omitempty"`
-	Readability *ReadabilityOptions `json:"readability,omitempty"`
+	Enhanced      bool                `json:"enhanced,omitempty"`
+	Cryptographic bool                `json:"cryptographic,omitempty"`
+	Checksum      *ChecksumOptions    `json:"checksum,omitempty"`
+	Readability   *ReadabilityOptions `json:"readability,omitempty"`
 }
 
 // ParseFeatureSettingsJSON parses an optional-feature settings JSON document
@@ -494,7 +554,7 @@ func parseFeatureSettingsJSON(settingsJSON string) (Options, error) {
 	if err := json.Unmarshal([]byte(settingsJSON), &settings); err != nil {
 		return Options{}, fmt.Errorf("%w: %s", ErrInvalidReadability, err.Error())
 	}
-	options := Options{Enhanced: settings.Enhanced, Checksum: settings.Checksum, Readability: settings.Readability}
+	options := Options{Enhanced: settings.Enhanced, Cryptographic: settings.Cryptographic, Checksum: settings.Checksum, Readability: settings.Readability}
 	if options.Readability != nil {
 		cloned := options.Readability.clone()
 		options.Readability = &cloned

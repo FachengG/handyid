@@ -64,6 +64,7 @@ type featureFlags struct {
 	structuredSeed        string
 	candidateCorrection   bool
 	enhanced              bool
+	cryptographic         bool
 	signaturePublicKey    string
 	allowUnverifiedSig    bool
 }
@@ -81,6 +82,7 @@ func (f *featureFlags) register(set *flag.FlagSet) {
 	set.StringVar(&f.structuredSeed, "structured-seed", "", "Structured Seed string (recovers random material and feature configuration)")
 	set.BoolVar(&f.candidateCorrection, "candidate-correction", false, "store candidate correction as an enabled preference (does not change encoding)")
 	set.BoolVar(&f.enhanced, "enhanced", false, "use the fixed Enhanced profile (checksum + no adjacent identical characters across the entire ID, total length 4..16)")
+	set.BoolVar(&f.cryptographic, "cryptographic", false, "enable the optional Cryptographic mode (FF1/AES-256 cycle walking; requires a high-entropy Structured Seed)")
 	set.StringVar(&f.signaturePublicKey, "signature-public-key", "", "trusted Ed25519 public key (base64url) for verifying signed Structured Seeds")
 	set.BoolVar(&f.allowUnverifiedSig, "allow-unverified-signature", false, "explicitly allow encoding/decoding with an unverified signed Structured Seed")
 }
@@ -88,6 +90,9 @@ func (f *featureFlags) register(set *flag.FlagSet) {
 func (f *featureFlags) apply(base handyid.Options) handyid.Options {
 	if f.enhanced {
 		base.Enhanced = true
+	}
+	if f.cryptographic {
+		base.Cryptographic = true
 	}
 	if f.checksum {
 		base.Checksum = &handyid.ChecksumOptions{Enabled: true, Version: f.checksumVersion}
@@ -109,7 +114,7 @@ func (f *featureFlags) apply(base handyid.Options) handyid.Options {
 }
 
 func (f *featureFlags) featureRequested() bool {
-	return f.enhanced || f.checksum || f.readability || f.profileFile != ""
+	return f.enhanced || f.cryptographic || f.checksum || f.readability || f.profileFile != ""
 }
 
 func main() {
@@ -159,27 +164,28 @@ enabled. -enhanced selects the fixed Enhanced profile (checksum, no adjacent
 identical characters across the entire ID, total length 4..16).
 Features: -checksum adds one checksum character (total length includes it;
 capacity is reduced), -readability applies constrained rank/unrank encoding
-with the configured rules, and a local JSON profile file maps key IDs to
-seeds and feature settings.
+with the configured rules, -cryptographic enables FF1/AES-256 cycle walking
+over the exact legal-ID rank domain (requires a high-entropy Structured Seed),
+and a local JSON profile file maps key IDs to seeds and feature settings.
 
 Usage:
   %s encode    -seed SEED -slot N [-alphabet ALPHABET] [-min-length N] [-max-length N]
-               [-checksum] [-checksum-version N] [-readability]
+               [-checksum] [-checksum-version N] [-readability] [-cryptographic]
                [-max-consecutive-same N] [-max-occurrences N]
                [-forbidden-pattern P ...] [-check-checksum-boundary]
                [-profile-file profiles.json [-key-id K001]]
   %s decode    -seed SEED -code CODE [-alphabet ALPHABET] [-min-length N] [-max-length N]
-               [-checksum] [-checksum-version N] [-readability]
+               [-checksum] [-checksum-version N] [-readability] [-cryptographic]
                [-max-consecutive-same N] [-max-occurrences N]
                [-forbidden-pattern P ...] [-check-checksum-boundary]
                [-profile-file profiles.json -key-id K001]
   %s validate  -seed SEED -code CODE [-trim] [-alphabet ALPHABET] [-min-length N] [-max-length N]
-               [-checksum] [-checksum-version N] [-readability]
+               [-checksum] [-checksum-version N] [-readability] [-cryptographic]
                [-max-consecutive-same N] [-max-occurrences N]
                [-forbidden-pattern P ...] [-check-checksum-boundary]
                [-profile-file profiles.json [-key-id K001]]
   %s suggest-corrections -code CODE [-alphabet ALPHABET] [-min-length N] [-max-length N]
-               [-checksum] [-checksum-version N] [-readability]
+               [-checksum] [-checksum-version N] [-readability] [-cryptographic]
                [-max-consecutive-same N] [-max-occurrences N]
                [-forbidden-pattern P ...] [-check-checksum-boundary]
                [-expected-length N] [-include-non-adjacent]
@@ -284,7 +290,7 @@ func runEncode(args []string, stdout, stderr io.Writer) int {
 	}
 	if features.structuredSeed != "" {
 		if *seed != "" || *alphabet != "" || *minLength != 0 || *maxLength != 0 ||
-			features.enhanced || features.checksum || features.readability || features.profileFile != "" || features.keyID != "" {
+			features.enhanced || features.cryptographic || features.checksum || features.readability || features.profileFile != "" || features.keyID != "" {
 			return writeError(stderr, "usage", "-structured-seed cannot be combined with -seed or explicit feature/alphabet/length flags", 2)
 		}
 		structured, err := parseStructuredForCLI(features.structuredSeed, features.signaturePublicKey, features.allowUnverifiedSig)
@@ -305,7 +311,7 @@ func runEncode(args []string, stdout, stderr io.Writer) int {
 	// (including signature policy); ordinary legacy seeds continue unchanged.
 	if handyid.IsStructuredSeed(*seed) {
 		if *alphabet != "" || *minLength != 0 || *maxLength != 0 ||
-			features.checksum || features.readability || features.enhanced || features.profileFile != "" || features.keyID != "" {
+			features.checksum || features.readability || features.enhanced || features.cryptographic || features.profileFile != "" || features.keyID != "" {
 			return writeError(stderr, "usage", "a structured -seed cannot be combined with explicit feature/alphabet/length flags", 2)
 		}
 		structured, err := parseStructuredForCLI(*seed, features.signaturePublicKey, features.allowUnverifiedSig)
@@ -374,7 +380,7 @@ func runDecode(args []string, stdout, stderr io.Writer) int {
 	}
 	if features.structuredSeed != "" {
 		if *seed != "" || *alphabet != "" || *minLength != 0 || *maxLength != 0 ||
-			features.enhanced || features.checksum || features.readability || features.profileFile != "" || features.keyID != "" {
+			features.enhanced || features.cryptographic || features.checksum || features.readability || features.profileFile != "" || features.keyID != "" {
 			return writeError(stderr, "usage", "-structured-seed cannot be combined with -seed or explicit feature/alphabet/length flags", 2)
 		}
 		structured, err := parseStructuredForCLI(features.structuredSeed, features.signaturePublicKey, features.allowUnverifiedSig)
@@ -393,7 +399,7 @@ func runDecode(args []string, stdout, stderr io.Writer) int {
 	}
 	if handyid.IsStructuredSeed(*seed) {
 		if *alphabet != "" || *minLength != 0 || *maxLength != 0 ||
-			features.checksum || features.readability || features.enhanced || features.profileFile != "" || features.keyID != "" {
+			features.checksum || features.readability || features.enhanced || features.cryptographic || features.profileFile != "" || features.keyID != "" {
 			return writeError(stderr, "usage", "a structured -seed cannot be combined with explicit feature/alphabet/length flags", 2)
 		}
 		structured, err := parseStructuredForCLI(*seed, features.signaturePublicKey, features.allowUnverifiedSig)
@@ -458,7 +464,7 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 	}
 	if features.structuredSeed != "" {
 		if *seed != "" || *alphabet != "" || *minLength != 0 || *maxLength != 0 ||
-			features.enhanced || features.checksum || features.readability || features.profileFile != "" || features.keyID != "" {
+			features.enhanced || features.cryptographic || features.checksum || features.readability || features.profileFile != "" || features.keyID != "" {
 			return writeError(stderr, "usage", "-structured-seed cannot be combined with -seed or explicit feature/alphabet/length flags", 2)
 		}
 		structured, err := parseStructuredForCLI(features.structuredSeed, features.signaturePublicKey, features.allowUnverifiedSig)
@@ -511,7 +517,7 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 	}
 	if handyid.IsStructuredSeed(*seed) {
 		if *alphabet != "" || *minLength != 0 || *maxLength != 0 ||
-			features.checksum || features.readability || features.enhanced || features.profileFile != "" || features.keyID != "" {
+			features.checksum || features.readability || features.enhanced || features.cryptographic || features.profileFile != "" || features.keyID != "" {
 			return writeError(stderr, "usage", "a structured -seed cannot be combined with explicit feature/alphabet/length flags", 2)
 		}
 		structured, err := parseStructuredForCLI(*seed, features.signaturePublicKey, features.allowUnverifiedSig)
@@ -680,7 +686,7 @@ func runSuggestCorrections(args []string, stdout, stderr io.Writer) int {
 	var options handyid.Options
 	if features.structuredSeed != "" {
 		if *alphabet != "" || *minLength != 0 || *maxLength != 0 ||
-			features.enhanced || features.checksum || features.readability || features.profileFile != "" || features.keyID != "" {
+			features.enhanced || features.cryptographic || features.checksum || features.readability || features.profileFile != "" || features.keyID != "" {
 			return writeError(stderr, "usage", "-structured-seed cannot be combined with explicit feature/alphabet/length flags", 2)
 		}
 		structured, err := parseStructuredForCLI(features.structuredSeed, features.signaturePublicKey, features.allowUnverifiedSig)
@@ -1047,6 +1053,12 @@ func errorCode(err error) string {
 		return "invalid_enhanced_profile"
 	case errors.Is(err, handyid.ErrInvalidMasterSeed):
 		return "invalid_master_seed"
+	case errors.Is(err, handyid.ErrCryptographicSeedRequired):
+		return "cryptographic_seed_required"
+	case errors.Is(err, handyid.ErrCryptographicDomain):
+		return "cryptographic_domain"
+	case errors.Is(err, handyid.ErrUnsupportedCryptographicSuite):
+		return "unsupported_cryptographic_suite"
 	case errors.Is(err, handyid.ErrInvalidPrivateKey):
 		return "invalid_private_key"
 	case errors.Is(err, handyid.ErrInvalidPublicKey):

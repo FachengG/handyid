@@ -259,6 +259,65 @@ def main() -> None:
     assert seed_verify(signed, other["public_key"])["state"] == "invalid"
     assert seed_remove_signature(signed) == structured
 
+    # Cryptographic mode (requires a high-entropy Structured Seed).
+    crypto_vectors = json.loads(
+        (ROOT / "testdata" / "cryptographic_v1_vectors.json").read_text(encoding="utf-8")
+    )
+    for vector in crypto_vectors["vectors"]:
+        kwargs = {"cryptographic": True}
+        if vector["enhanced"]:
+            kwargs["enhanced"] = True
+        if vector["checksum"]:
+            kwargs["checksum"] = True
+        if vector["readability"]:
+            kwargs["readability"] = True
+            kwargs["max_consecutive_same"] = vector["readability_max_consecutive_same"]
+        seed = structure_seed(
+            vector["master_seed_hex"],
+            alphabet=vector["alphabet"] or None,
+            min_length=vector["min_length"],
+            max_length=vector["max_length"],
+            **kwargs,
+        )
+        inspected_crypto = inspect_seed(seed)
+        assert inspected_crypto["configuration"]["features"]["cryptographic"] == {
+            "enabled": True,
+            "suite": "ff1-cyclewalk-v1",
+        }
+        gen = FeatureGenerator(
+            seed,
+            alphabet=vector["alphabet"] or None,
+            min_length=vector["min_length"],
+            max_length=vector["max_length"],
+            **kwargs,
+        )
+        for entry in vector["slots"]:
+            slot = int(entry["slot"])
+            if slot > (1 << 63) - 1:
+                continue
+            assert seed_encode(seed, slot) == entry["code"]
+            assert seed_decode(seed, entry["code"]) == slot
+            assert gen.encode(slot) == entry["code"]
+            assert gen.decode(entry["code"]) == slot
+    try:
+        FeatureGenerator("legacy-seed", cryptographic=True)
+    except handyid.CryptographicSeedRequiredError:
+        pass
+    else:
+        raise AssertionError("expected CryptographicSeedRequiredError")
+    try:
+        FeatureGenerator("000102030405060708090a0b0c0d0e0f", cryptographic=True)
+    except handyid.CryptographicSeedRequiredError:
+        pass
+    else:
+        raise AssertionError("plain legacy seed must not enable cryptographic mode")
+    try:
+        capacity_for_options(min_length=4, max_length=4, cryptographic=True)
+    except handyid.CryptographicDomainError:
+        pass
+    else:
+        raise AssertionError("expected CryptographicDomainError")
+
     print("python bindings: ok")
 
 

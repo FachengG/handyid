@@ -32,6 +32,10 @@ export type HandyIDErrorCode =
   | "unsupported_signature_algorithm"
   | "unsupported_signature_version"
   | "malformed_signature_block"
+  | "cryptographic_seed_required"
+  | "cryptographic_domain"
+  | "unsupported_cryptographic_suite"
+  | "capacity_overflow"
   | "internal"
   | "runtime_error";
 
@@ -69,6 +73,8 @@ export interface ValidateOptions extends LengthOptions {
 export interface FeatureOptions extends LengthOptions {
   /** Use the fixed Enhanced profile (checksum + no adjacent repeats, 4..16). */
   enhanced?: boolean;
+  /** Enable the optional Cryptographic mode (FF1/AES-256 cycle walking; requires a Structured Seed). */
+  cryptographic?: boolean;
   /** Enable the optional checksum feature (default false). */
   checksum?: boolean;
   checksumVersion?: number;

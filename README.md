@@ -54,47 +54,50 @@ Random strings may contain look-alike glyphs and case pairs (`9gg9`, `1l9g`, `0O
 
 Each binding implements the same identifier behavior; select the runtime required by the application.
 
-- **Go**: `go get github.com/FachengG/handyid@v1.0.6` (or `@latest`), then import `github.com/FachengG/handyid`.
+- **Go**: `go get github.com/FachengG/handyid@latest`, then import `github.com/FachengG/handyid`.
 - **Python** (3.8+): `pip install handyid`; platform wheels include the native shared library.
 - **JavaScript / TypeScript** (Node 18+): `npm install handyid`; includes the WebAssembly core and TypeScript declarations.
-- **Java** (JDK 22+): download `handyid-java-1.0.6.zip` from [Releases](https://github.com/FachengG/handyid/releases) or build `dist/java/handyid.jar`; provide the platform C shared library.
-- **C#** (.NET 8+): use `handyid-csharp-1.0.6.zip` or `bindings/csharp/src/HandyID.cs`; provide the platform C shared library.
-- **C / C++**: download `handyid-c-1.0.6-<platform>.zip` or `handyid-cpp-1.0.6.zip` from [Releases](https://github.com/FachengG/handyid/releases).
-- **CLI**: download `handyid-cli-1.0.6-<platform>.zip` from [Releases](https://github.com/FachengG/handyid/releases), or run `go install github.com/FachengG/handyid/cmd/handyid@v1.0.6`.
-- **WASI**: download `handyid-wasi-1.0.6.zip` and run it with a WASI preview 1 runtime such as `wasmtime`.
+- **Java** (JDK 22+): download the Java package from the [latest release](https://github.com/FachengG/handyid/releases/latest) or build `dist/java/handyid.jar`; provide the platform C shared library.
+- **C#** (.NET 8+): use the C# package from the [latest release](https://github.com/FachengG/handyid/releases/latest) or `bindings/csharp/src/HandyID.cs`; provide the platform C shared library.
+- **C / C++**: download the C and C++ packages from the [latest release](https://github.com/FachengG/handyid/releases/latest).
+- **CLI**: download the CLI package for your platform from the [latest release](https://github.com/FachengG/handyid/releases/latest), or run `go install github.com/FachengG/handyid/cmd/handyid@latest`.
+- **WASI**: download the WASI package from the [latest release](https://github.com/FachengG/handyid/releases/latest) and run it with a WASI preview 1 runtime such as `wasmtime`.
 
 ## Quick start: Python, Go and JavaScript
 
-Basic mode uses the default 4–12 character IDs. Enhanced mode is enabled with `enhanced=true` and adds one checksum character plus the rule forbidding identical adjacent characters across the entire ID (default total length 4–16; total length includes the checksum).
+Basic mode uses the default 4–12 character IDs. Enhanced mode is enabled with `enhanced=true` and adds one checksum character plus the rule forbidding identical adjacent characters across the entire ID (default total length 4–16; total length includes the checksum). Cryptographic mode is enabled with `cryptographic=true`, requires a high-entropy Structured Seed, and uses a keyed FF1/AES-256 + Cycle Walking permutation for cryptographically secure unpredictability within domain-size and key-management limits; it is suitable as an opaque token-style identifier.
 
 ### Basic (default)
 
 Go:
 
 ```go
+// golang
 g := handyid.New("use-a-high-entropy-seed")
-code, _ := g.EncodeSlot(1)
-slot, _ := g.DecodeSlot(code)
+code, _ := g.EncodeSlot(1) // "yttn"
+slot, _ := g.DecodeSlot(code) // 1
 ```
 
 Python:
 
 ```python
+# python3
 from handyid import HandyID
 
 h = HandyID("use-a-high-entropy-seed")
-code = h.encode(1)
-slot = h.decode(code)
+code = h.encode(1)  # "yttn"
+slot = h.decode(code)  # 1
 ```
 
 JavaScript / TypeScript:
 
 ```js
+// typescript
 import { loadHandyID } from "handyid";
 
 const handyid = await loadHandyID();
-const code = handyid.encode("use-a-high-entropy-seed", 1);
-const slot = handyid.decode("use-a-high-entropy-seed", code);
+const code = handyid.encode("use-a-high-entropy-seed", 1); // "yttn"
+const slot = handyid.decode("use-a-high-entropy-seed", code); // 1 (BigInt)
 ```
 
 ### Enhanced (`enhanced=true`)
@@ -102,33 +105,76 @@ const slot = handyid.decode("use-a-high-entropy-seed", code);
 Go:
 
 ```go
+// golang
 g, _ := handyid.NewWithOptions("use-a-high-entropy-seed", handyid.EnhancedOptions())
-code, _ := g.EncodeSlot(1)
-slot, _ := g.DecodeSlot(code)
+code, _ := g.EncodeSlot(1) // "JD4H"
+slot, _ := g.DecodeSlot(code) // 1
 ```
 
 Python:
 
 ```python
+# python3
 from handyid import FeatureGenerator
 
 g = FeatureGenerator("use-a-high-entropy-seed", enhanced=True)
-code = g.encode(1)
-slot = g.decode(code)
+code = g.encode(1)  # "JD4H"
+slot = g.decode(code)  # 1
 ```
 
 JavaScript / TypeScript:
 
 ```js
+// typescript
 import { loadHandyID } from "handyid";
 
 const handyid = await loadHandyID();
 const code = handyid.encodeWithFeatures(
   "use-a-high-entropy-seed", 1, undefined, { enhanced: true },
-);
+); // "JD4H"
 const slot = handyid.decodeWithFeatures(
   "use-a-high-entropy-seed", code, undefined, { enhanced: true },
+); // 1 (BigInt)
+```
+
+### Cryptographic mode (`cryptographic=true`)
+
+Cryptographic mode requires a high-entropy Structured Seed (production code should generate one with `GenerateStructuredSeed` or `StructureSeed`; the fixed example Master Seed below keeps the outputs reproducible). Capacity and the existing external layout stay unchanged, and it composes with Enhanced/checksum/readability/signatures. Because slots are permuted across the entire legal-ID rank domain, Cryptographic mode does not fill shorter IDs first: output lengths can be any allowed length and are predominantly at the configured maximum (for the default 4–12 range, about 95% of ranks are in the 12-character segment).
+
+Go:
+
+```go
+// golang
+seed, _ := handyid.StructureSeed("000102030405060708090a0b0c0d0e0f", handyid.Options{Cryptographic: true})
+g, _ := seed.Generator()
+code, _ := g.EncodeSlot(1) // "PTPHtneHR3j3"
+slot, _ := g.DecodeSlot(code) // 1
+```
+
+Python:
+
+```python
+# python3
+from handyid import structure_seed, FeatureGenerator
+
+structured = structure_seed("000102030405060708090a0b0c0d0e0f", cryptographic=True)
+g = FeatureGenerator(structured, cryptographic=True)
+code = g.encode(1)  # "PTPHtneHR3j3"
+slot = g.decode(code)  # 1
+```
+
+JavaScript / TypeScript:
+
+```js
+// typescript
+import { loadHandyID } from "handyid";
+
+const handyid = await loadHandyID();
+const structured = handyid.structureSeed(
+  "000102030405060708090a0b0c0d0e0f", undefined, { cryptographic: true },
 );
+const code = handyid.seedEncode(structured, 1n); // "PTPHtneHR3j3"
+const slot = handyid.seedDecode(structured, code); // 1 (BigInt)
 ```
 
 Language-specific feature examples and complete API references are available in the guides under [`bindings/`](bindings/README.md).
@@ -138,7 +184,8 @@ Language-specific feature examples and complete API references are available in 
 - **Human-first alphabet** — by default 20 characters (`3457DFHJPRTaefhjnrty`) chosen to avoid look-alike glyphs and confusing case pairs, and case-sensitive by design.
 - **Short and collision-free** — starts at 4 characters and only grows when a length range fills up. Within each length segment the mapping is one-to-one, with no database and no retry.
 - **Deterministic and reversible** — seed + slot always produces the same ID, and decoding recovers the original slot locally.
-- **Hard to predict without the seed** — IDs are not sequential counters and not random guesses. A high-entropy secret seed drives a keyed-style deterministic permutation, so **someone who does not know the seed cannot predict the next ID** or enumerate the sequence. Keep your seed secret and use a high-entropy seed (for example a 128-bit random value) when unpredictability matters; if secrecy is not required, a familiar, easy-to-remember seed is also acceptable.
+- **Practical unpredictability when `cryptographic=true` is not enabled** — IDs are not sequential counters or random strings. A high-entropy seed that stays secret makes the sequence look unordered to outsiders, so someone without the seed has a hard time predicting the next ID. In practical use this is a useful property: it raises the bar for opportunistic misuse such as guessing an order number to claim a delivery, jumping a queue, or forging a code. Without `cryptographic=true` the construction is not cryptographic: this depends on the seed's entropy and secrecy, and leaking the seed exposes every ID; enable Cryptographic mode when you need keyed cryptographic unpredictability.
+- **Cryptographically secure unpredictability in Cryptographic mode** — with `cryptographic=true`, slots are mapped through a keyed NIST SP 800-38G FF1 (AES-256, 10 rounds) + Cycle Walking permutation over the exact legal-ID rank domain (so output lengths are spread across the configured range and predominantly use the maximum length, not shortest-first); an attacker without the high-entropy Master Seed has a hard time predicting or forging unobserved IDs within the security bounds allowed by the domain size and observation volume. With a high-entropy Structured Seed, a sufficiently large domain (longer IDs/larger alphabet), and your own authorization, revocation, and key-rotation controls, it can be used as an opaque unguessable token-style identifier. It leaves output and capacity unchanged when the mode is disabled.
 - **Optional protection for human mistakes and provenance** — checksum, readability rules, candidate corrections, local profiles, portable Structured Seeds, and optional Ed25519 signatures are available when you need them, and **disabled by default** when you do not.
 
 ## Features
@@ -152,12 +199,13 @@ Language-specific feature examples and complete API references are available in 
   - **Local Seed Profiles** provide explicit `key-id` selection for historical seeds without a server or cloud key service.
   - **Structured Seeds** contain a 128-bit Master Seed, HKDF-SHA-256-derived encoding seed, canonical configuration, and a SHA-256 integrity digest.
   - **Optional Ed25519 signatures** (independent of Enhanced, off by default) verify Structured Seed provenance with an independently trusted public key without changing IDs, ID length, or capacity.
+  - **Optional Cryptographic mode** (`cryptographic=true`): a keyed permutation using NIST SP 800-38G FF1 (AES-256, 10 rounds) plus Cycle Walking over the exact legal-ID rank domain; requires a high-entropy Structured Seed, composes independently with checksum/readability/Enhanced/signatures, and leaves output and capacity unchanged when the mode is disabled.
 
 Detailed configuration, formats, CLI and binding operations are documented in [Optional Features, Configuration & Operations](docs/FEATURES.md).
 
 ## Security model
 
-Treat the seed as a secret. With a high-entropy seed, an attacker who does not have it cannot predict the next ID. Do not use short, human-guessable or reused public seeds for sensitive identifiers. The optional checksum only detects accidental input errors; SHA-256 detects accidental corruption of a Structured Seed; Ed25519 (when enabled) proves possession of a signing key when verified with a trusted public key. None of these encrypt the seed or automatically prove real-world identity. `handyid` IDs are identifiers, not encryption or access-control credentials.
+Treat the seed as a secret. When `cryptographic=true` is not enabled, the construction is not cryptographic: with a high-entropy seed that stays secret, someone without it has a hard time predicting subsequent IDs, but this is a practical property that depends on the seed's entropy and secrecy, not an independently audited cryptographic security guarantee. The optional Cryptographic mode (FF1/AES-256 plus Cycle Walking, requiring a high-entropy Structured Seed) provides a keyed cryptographic-style permutation, making IDs hard to predict or forge without the Master Seed within the security bounds allowed by domain size and observation volume, and it can be used as an opaque token-style identifier. It still does not enlarge the ID domain, does not protect mappings already observed, short IDs (such as the 160,000-value default 4-character segment) remain enumerable, chosen-slot queries leak their mappings, and leaking the Master Seed exposes every ID. For token use, choose a high-entropy Structured Seed and a sufficiently large domain, and implement server-side authorization, expiry/revocation, transport security, and key rotation yourself; IDs do not replace access control or password hashing. Do not use short, guessable, or public seeds for sensitive identifiers. The optional checksum only detects accidental input errors; SHA-256 detects accidental corruption of a Structured Seed; Ed25519 (when enabled) proves possession of a signing key when verified with a trusted public key. None of these encrypt the seed or automatically prove real-world identity.
 
 ## Documentation
 

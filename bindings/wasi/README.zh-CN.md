@@ -9,7 +9,7 @@
 它可在任何 WASI preview 1 运行时（wasmtime、wazero、WasmEdge、Node `node:wasi`）中
 运行，无需平台原生二进制。
 
-核心运算（SHA-256 推导的字母表洗牌和四轮 Feistel 置换）被编译为 WebAssembly，提供
+核心运算（SHA-256 推导的字母表洗牌和默认四轮 Feistel 置换，或 `cryptographic=true` 时的 FF1/AES-256 + Cycle Walking）被编译为 WebAssembly，提供
 确定性、无冲突、可逆的 ID，且无运行时随机数。不捆绑 WASI 运行时：请提供你自己偏好的
 运行时。
 
@@ -138,7 +138,7 @@ wasmtime handyid-wasi.wasm decode -seed 42 -code 4R -min-length 2 -max-length 4
 # {"code":"4R","ok":true,"slot":1,"slot_text":"1"}
 
 wasmtime handyid-wasi.wasm version
-# {"build_version":"v1.0.6","format_version":1,"go_version":"go1.27.x","name":"handyid"}
+# {"build_version":"v1.0.7","format_version":1,"go_version":"go1.27.x","name":"handyid"}
 ```
 
 ### 错误与退出码
@@ -169,6 +169,7 @@ wasmtime handyid-wasi.wasm version
 ### 可选功能（默认关闭）
 
 Enhanced 模式：`handyid-wasi.wasm encode -seed SEED -slot 1 -enhanced`。
+Cryptographic 模式要求高熵 Structured Seed：先用 `handyid seed generate -cryptographic`，再 `handyid encode -structured-seed <seed> -slot 1`；使用 FF1/AES-256 + Cycle Walking 覆盖完整合法 ID 排名域，容量不变；使用该示例 Master Seed 时槽位 1 编码为 `PTPHtneHR3j3`。 使用高熵 Structured Seed 且域足够大时，Cryptographic 模式 ID 可在应用自行实现授权、过期/撤销与密钥轮换的前提下用作令牌类不透明标识符。
 
 ### 功能示例
 

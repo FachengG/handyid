@@ -113,7 +113,7 @@ handyid normalize -code ' 57DF '
 # {"code":"57DF","ok":true}
 
 handyid version
-# {"build_version":"v1.0.6","format_version":1,"go_version":"go1.27.x","name":"handyid"}
+# {"build_version":"v1.0.7","format_version":1,"go_version":"go1.27.x","name":"handyid"}
 ```
 
 自定义字母表和长度范围的用法与 Go API 相同：
@@ -170,6 +170,7 @@ handyid encode -seed 42 -slot 1 -min-length 5 -max-length 3
 ### 可选功能（默认关闭）
 
 Enhanced 模式：`handyid encode -seed SEED -slot 1 -enhanced`。
+Cryptographic 模式要求高熵 Structured Seed：先用 `handyid seed generate -cryptographic`，再 `handyid encode -structured-seed <seed> -slot 1`；使用 FF1/AES-256 + Cycle Walking 覆盖完整合法 ID 排名域，容量不变；使用该示例 Master Seed 时槽位 1 编码为 `PTPHtneHR3j3`。 使用高熵 Structured Seed 且域足够大时，Cryptographic 模式 ID 可在应用自行实现授权、过期/撤销与密钥轮换的前提下用作令牌类不透明标识符。
 
 ### 功能示例
 
@@ -190,7 +191,7 @@ handyid seed verify -seed "$SIGNED" -public-key "$PUBLIC"
 
 完整 API 文档（GitHub）：https://github.com/FachengG/handyid/blob/main/bindings/cli/README.zh-CN.md
 
-以下可选功能默认关闭：`-checksum`、`-checksum-version`、`-enhanced`、`-readability`、`-max-consecutive-same`、`-max-occurrences`、`-forbidden-pattern`、`-check-checksum-boundary`、`-structured-seed`、`-profile-file`、`-key-id`、`-signature-public-key`、`-allow-unverified-signature`。
+以下可选功能默认关闭：`-checksum`、`-checksum-version`、`-enhanced`、`-cryptographic`、`-readability`、`-max-consecutive-same`、`-max-occurrences`、`-forbidden-pattern`、`-check-checksum-boundary`、`-structured-seed`、`-profile-file`、`-key-id`、`-signature-public-key`、`-allow-unverified-signature`。
 
 其他命令：`suggest-corrections`、`seed generate|migrate|inspect|keygen|sign|verify|remove-signature`。启用 checksum 时长度参数表示包含校验位的最终总长度。详见 [可选功能文档](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.zh-CN.md)。
 

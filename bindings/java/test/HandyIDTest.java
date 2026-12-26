@@ -251,6 +251,13 @@ public final class HandyIDTest {
                 "{\"enhanced\":true}") == 42, "enhanced decode");
         check(HandyID.validateChecksum(checksumCode, null, 0, 0,
                 HandyID.CHECKSUM_SETTINGS), "validate checksum");
+        String cryptoSeed = HandyID.structureSeed("000102030405060708090a0b0c0d0e0f",
+                null, 0, 0, HandyID.CRYPTOGRAPHIC_SETTINGS);
+        check(HandyID.seedEncode(cryptoSeed, 42).equals("5aar3JeTT4TD"), "crypto golden vector");
+        check(HandyID.seedDecode(cryptoSeed, "5aar3JeTT4TD") == 42, "crypto decode");
+        check(HandyID.inspectSeedJSON(cryptoSeed).contains("ff1-cyclewalk-v1"), "crypto inspect");
+        expectError(() -> HandyID.encodeWithFeatures("legacy-seed", 1, null, 0, 0,
+                HandyID.CRYPTOGRAPHIC_SETTINGS), "cryptographic_seed_required");
         String structured = HandyID.structureSeed("0123456789abcdef", null, 0, 0,
                 "{\"enhanced\":true}");
         check(structured.split("\\.").length == 4, "structured seed fields");

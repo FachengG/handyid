@@ -133,6 +133,8 @@ public class Main {
 
 Enhanced mode: `HandyID.encodeWithFeatures(seed, slot, null, 0, 0, HandyID.ENHANCED_SETTINGS)`.
 
+Cryptographic mode: `HandyID.structureSeed(masterHex, null, 0, 0, HandyID.CRYPTOGRAPHIC_SETTINGS)`, then `HandyID.seedEncode(structuredSeed, slot)` / `seedDecode`; requires a high-entropy Structured Seed. Example: `HandyID.seedEncode(HandyID.structureSeed("000102030405060708090a0b0c0d0e0f", null, 0, 0, HandyID.CRYPTOGRAPHIC_SETTINGS), 1)` returns `"PTPHtneHR3j3"`. With a high-entropy Structured Seed and a sufficiently large domain, Cryptographic mode IDs can be used as opaque token-style identifiers when the application also implements authorization, expiry/revocation, and key rotation.
+
 ### Feature examples
 
 ```java
@@ -160,7 +162,7 @@ if (HandyID.seedDecode(signed, HandyID.seedEncode(signed, 42)) != 42) {
 
 Complete API documentation (GitHub): https://github.com/FachengG/handyid/blob/main/bindings/java/README.md
 
-The following optional features are disabled by default: `capacityForOptions`, `capacityForOptions128`, `alphabetWithFeatures`, `encodeWithFeatures`, `decodeWithFeatures`, `validateCodeWithFeatures`, `validCodeWithFeatures`, `validateChecksum`, `suggestCorrectionsJSON`, profile helpers, Structured Seed helpers (`structureSeed`, `generateSeed`, `migrateLegacySeed`, `inspectSeedJSON`, `seedEncode`, `seedDecode`, `seedValidate`) and optional Ed25519 helpers (`keygen`, `seedSign`, `seedVerifyJSON`, `seedRemoveSignature`). Settings JSON constants: `CHECKSUM_SETTINGS`, `ENHANCED_SETTINGS`, `READABILITY_DEFAULT_SETTINGS`. Full config: [Optional Features](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.md).
+The following optional features are disabled by default: `capacityForOptions`, `capacityForOptions128`, `alphabetWithFeatures`, `encodeWithFeatures`, `decodeWithFeatures`, `validateCodeWithFeatures`, `validCodeWithFeatures`, `validateChecksum`, `suggestCorrectionsJSON`, profile helpers, Structured Seed helpers (`structureSeed`, `generateSeed`, `migrateLegacySeed`, `inspectSeedJSON`, `seedEncode`, `seedDecode`, `seedValidate`) and optional Ed25519 helpers (`keygen`, `seedSign`, `seedVerifyJSON`, `seedRemoveSignature`). Settings JSON constants: `CHECKSUM_SETTINGS`, `ENHANCED_SETTINGS`, `CRYPTOGRAPHIC_SETTINGS`, `READABILITY_DEFAULT_SETTINGS`. Full config: [Optional Features](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.md).
 
 
 ## API summary

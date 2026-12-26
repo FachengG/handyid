@@ -1,0 +1,179 @@
+{
+  "format_version": 1,
+  "suite": "ff1-cyclewalk-v1",
+  "algorithm": "ff1-aes256",
+  "vectors": [
+    {
+      "name": "basic cryptographic",
+      "master_seed_hex": "000102030405060708090a0b0c0d0e0f",
+      "alphabet": "",
+      "min_length": 4,
+      "max_length": 12,
+      "enhanced": false,
+      "checksum": false,
+      "readability": false,
+      "readability_max_consecutive_same": 0,
+      "domain_bits": 52,
+      "capacity": "4311578947360000",
+      "slots": [
+        {
+          "slot": "1",
+          "code": "PTPHtneHR3j3"
+        },
+        {
+          "slot": "2",
+          "code": "eft3n7feT54a"
+        },
+        {
+          "slot": "3",
+          "code": "3TrPrRh4n5tT"
+        },
+        {
+          "slot": "4",
+          "code": "tDHHaHD75yrR"
+        },
+        {
+          "slot": "42",
+          "code": "5aar3JeTT4TD"
+        },
+        {
+          "slot": "159999",
+          "code": "rTDHy5F5P3Dn"
+        },
+        {
+          "slot": "160000",
+          "code": "hh3n5hrn7H5D"
+        },
+        {
+          "slot": "160001",
+          "code": "DryjTrF57TH4"
+        },
+        {
+          "slot": "1000000",
+          "code": "D7Pyy4PntnHt"
+        },
+        {
+          "slot": "4311578947359999",
+          "code": "tF7Dhje5PT4n"
+        },
+        {
+          "slot": "4311578947360000",
+          "code": "ry4a3P37TFr7"
+        }
+      ]
+    },
+    {
+      "name": "enhanced cryptographic",
+      "master_seed_hex": "0f0e0d0c0b0a09080706050403020100",
+      "alphabet": "",
+      "min_length": 4,
+      "max_length": 16,
+      "enhanced": true,
+      "checksum": true,
+      "readability": true,
+      "readability_max_consecutive_same": 1,
+      "domain_bits": 64,
+      "capacity": "16024522975128986079",
+      "slots": [
+        {
+          "slot": "1",
+          "code": "5JHrFtHrnra53H5D"
+        },
+        {
+          "slot": "2",
+          "code": "ej7eDyrnDaDTeRyD"
+        },
+        {
+          "slot": "42",
+          "code": "3t3e3JPFeFhe5Da4"
+        },
+        {
+          "slot": "999999999999999999",
+          "code": "TayFt4H4je473yeP"
+        },
+        {
+          "slot": "16024522975128986078",
+          "code": "F5nfFtDehrnf3eJ"
+        },
+        {
+          "slot": "16024522975128986079",
+          "code": "eHtJrF3F5nRtatan"
+        }
+      ]
+    },
+    {
+      "name": "custom alphabet readability cryptographic",
+      "master_seed_hex": "00112233445566778899aabbccddeeff",
+      "alphabet": "0123456789ABCDEF",
+      "min_length": 4,
+      "max_length": 6,
+      "enhanced": false,
+      "checksum": false,
+      "readability": true,
+      "readability_max_consecutive_same": 2,
+      "domain_bits": 25,
+      "capacity": "17629440",
+      "slots": [
+        {
+          "slot": "1",
+          "code": "988528"
+        },
+        {
+          "slot": "2",
+          "code": "E8255B"
+        },
+        {
+          "slot": "42",
+          "code": "48A383"
+        },
+        {
+          "slot": "65536",
+          "code": "BDD053"
+        },
+        {
+          "slot": "1000000",
+          "code": "4BE5D"
+        }
+      ]
+    },
+    {
+      "name": "checksum cryptographic custom lengths",
+      "master_seed_hex": "ffeeddccbbaa99887766554433221100",
+      "alphabet": "",
+      "min_length": 5,
+      "max_length": 8,
+      "enhanced": false,
+      "checksum": true,
+      "readability": false,
+      "readability_max_consecutive_same": 0,
+      "domain_bits": 31,
+      "capacity": "1347360000",
+      "slots": [
+        {
+          "slot": "1",
+          "code": "4R3tfRh"
+        },
+        {
+          "slot": "2",
+          "code": "n4ejRJj5"
+        },
+        {
+          "slot": "42",
+          "code": "yDjPrTj7"
+        },
+        {
+          "slot": "3200000",
+          "code": "eTPj3jnT"
+        },
+        {
+          "slot": "1347359999",
+          "code": "Tn3tat3n"
+        },
+        {
+          "slot": "1347360000",
+          "code": "y53DTTey"
+        }
+      ]
+    }
+  ]
+}

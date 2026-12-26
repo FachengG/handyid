@@ -54,12 +54,16 @@ and security notes. See
       <td align="center">custom alphabet is unusable (too short, duplicate, non-printable, or overflows capacity)</td>
     </tr>
     <tr>
-      <td align="center"><code>Options{Alphabet, MinLength, MaxLength}</code></td>
-      <td align="center">constructor options; zero values select <code>BaseAlphabet</code> and lengths <code>4..12</code></td>
+      <td align="center"><code>Options</code></td>
+      <td align="center">constructor options; <code>Alphabet</code>, <code>MinLength</code>, <code>MaxLength</code> defaults select <code>BaseAlphabet</code> and <code>4..12</code>; optional <code>Checksum</code>, <code>Readability</code>, <code>CandidateCorrection</code>, <code>Enhanced</code>, and <code>Cryptographic</code> are documented in the Optional Feature API section</td>
     </tr>
     <tr>
       <td align="center"><code>Format</code></td>
-      <td align="center">read-only metadata: version, raw alphabet, length bounds, rounds, coefficient modulus, computed <code>TotalSlots</code></td>
+      <td align="center">read-only metadata: version, raw alphabet, length bounds, rounds, coefficient modulus, computed <code>TotalSlots</code>, optional feature state, and cryptographic suite metadata</td>
+    </tr>
+    <tr>
+      <td align="center"><code>CryptographicSuite</code>, <code>CryptographicAlgorithm</code>, <code>CryptographicVersion</code>, <code>CryptographicRounds</code>, <code>CryptographicMinDomain</code>, <code>CryptographicTweak</code></td>
+      <td align="center">cryptographic mode constants: <code>"ff1-cyclewalk-v1"</code>, <code>"ff1-aes256"</code>, <code>1</code>, <code>10</code>, <code>1000000</code>, and the fixed FF1 tweak</td>
     </tr>
   </tbody>
 </table>
@@ -440,14 +444,20 @@ These are intentional, documented properties of format v1.
   presentation layer could distinguish a **Raw ID** (the v1 code) from a **Display ID**
   (for example a code plus a check suffix) for printable labels, but that is future work
   and is not part of v1.
-- **Not for secrets or security.** SHA-256-derived parameters give a deterministic, well
-  distributed mapping — **not cryptographic secrecy**. The seed is a namespace parameter,
-  not a secret key. Codes are suitable for public/internal human-readable identifiers and
-  for visual scrambling of sequential slots; they are **not** suitable for authentication
-  tokens, password-reset tokens, authorization capabilities, or any token that must resist
-  an active attacker. Anyone who knows the seed and alphabet can enumerate all codes and
-  decode every code. Keep the seed private if you do not want outsiders to generate or
-  decode your codes, and enforce authorization separately.
+- **Not for secrets or security unless Cryptographic mode is enabled.** Without
+  `cryptographic=true`, SHA-256-derived parameters give a deterministic, well-distributed
+  mapping — **not cryptographic secrecy**. The seed is a namespace parameter, not a secret
+  key. Codes in that configuration are suitable for public/internal human-readable
+  identifiers and for visual scrambling of sequential slots; they are **not** suitable for
+  authentication tokens, password-reset tokens, authorization capabilities, or any token
+  that must resist an active attacker. Anyone who knows the seed and alphabet can
+  enumerate all codes and decode every code. Keep the seed private if you do not want
+  outsiders to generate or decode your codes, and enforce authorization separately.
+  Enabling Cryptographic mode replaces that permutation with keyed FF1/AES-256 + Cycle
+  Walking (see the Optional Feature API section); with a high-entropy Structured Seed and
+  a sufficiently large domain, IDs become cryptographically unpredictable and can be used
+  as token-style opaque identifiers when the application also implements authorization,
+  expiry/revocation, replay handling, transport protection, and key rotation.
 - **Case sensitivity.** The default alphabet mixes uppercase and lowercase. Some case
   pairs are easy to confuse in handwriting. The historically difficult `K/k` pair was
   removed from the default alphabet; other mixed-case letters remain because they provide
@@ -476,7 +486,7 @@ These are intentional, documented properties of format v1.
   stored IDs.
 - **Seed + options = deployed format.** Changing the seed, alphabet, or custom length
   bounds changes codes and may change capacity; keep them stable and persist them.
-- **Length bounds are part of the format.** The default format v1 uses
+- **Length bounds are part of the format.** The default length bounds use
   `MinLength = 4`, `MaxLength = 12`; the Go API can configure custom bounds through
   `Options`. Capacity and segment offsets are computed from the bounds by one range loop
   (rather than hardcoded per-width totals). Anything that would exceed `int64`
@@ -485,11 +495,20 @@ These are intentional, documented properties of format v1.
 
 ## Security notes
 
-- **Codes are identifiers, not secrets or authorization credentials.** Anyone who knows
-  the seed and alphabet can enumerate all codes and decode any code. Do not grant access
-  based on possession of a code; enforce authorization separately.
-- **SHA-256-derived parameters are for deterministic distribution, not secrecy.**
-  Format v1 is not a MAC, signature, encryption scheme, or password hash.
+- **Codes are identifiers; use them according to the enabled mode.** Without
+  `cryptographic=true`, anyone who knows the seed and alphabet can enumerate all codes and
+  decode any code; do not use such codes as secrets or authorization credentials, and
+  enforce authorization separately. With `cryptographic=true`, IDs are keyed by a
+  dedicated FF1/AES-256 PRP derived from a high-entropy Structured Seed: they can be used
+  as opaque token-style identifiers when the domain is large enough and the application
+  implements authorization, expiry/revocation, replay handling, transport protection, and
+  key rotation. The mode still does not enlarge the ID domain (short IDs remain weak or
+  enumerable), does not hide observed mappings, and fails completely if the Master Seed or
+  derived key leaks.
+- **SHA-256-derived parameters are not a MAC or encryption.** Without `cryptographic=true`, the construction is not a MAC, signature, encryption scheme, or password hash. In
+  cryptographic mode HKDF-SHA-256 derives the dedicated AES-256 PRP key from the 128-bit
+  Master Seed; the construction is still a PRP, not a MAC/signature/encryption scheme,
+  and is not an NIST-certified whole construction.
 - **Wrong seed is not detected; default Basic has no checksum.** The optional checksum feature detects accidental input mistakes only and does not validate the seed. A well-formed code from another
   seed, or with one allowed character changed, decodes to a different valid slot. Use
   component prefixes/route context and verify decoded slots against your entity store.
@@ -515,18 +534,21 @@ All optional features are disabled by default. Existing V1 functions and golden 
 
 ```go
 type Options struct {
-    Alphabet, MinLength, MaxLength // original V1 options
+    Alphabet string
+    MinLength, MaxLength int
     Checksum *ChecksumOptions       // {Enabled bool; Version int}
     Readability *ReadabilityOptions // {Enabled, MaxConsecutiveSame, MaxTotalOccurrencesPerCharacter, ForbiddenPatterns, CheckChecksumBoundary}
     CandidateCorrection *FeatureToggle // non-encoding preference
     Enhanced bool                   // fixed preset: checksum + no adjacent identical chars across entire ID, total length 4..16
+    Cryptographic bool              // keyed FF1/AES-256 + Cycle Walking; requires a high-entropy Structured Seed
 }
 
-func BasicOptions() Options    // zero Options (original V1)
-func EnhancedOptions() Options // Options{Enhanced: true}
+func BasicOptions() Options        // zero Options
+func EnhancedOptions() Options     // Options{Enhanced: true}
+func CryptographicOptions() Options // Options{Cryptographic: true}
 ```
 
-`NewWithOptions`, `EncodeWithOptions`, `DecodeWithOptions`, `NewValidatorWithOptions`, `CapacityForOptions`, `CapacityForOptionsBig`, `CapacityForOptions128`, `ValidateCode`, `ValidateChecksum`, `SuggestCorrections`, `FormatV1`, and `Generator.Format()` include extended metadata (`ChecksumEnabled`, `ChecksumVersion`, `ChecksumWidth`, `ReadabilityEnabled`, `MaxConsecutiveSame`, `MaxTotalOccurrencesPerCharacter`, `ForbiddenPatternsCount`, `CheckChecksumBoundary`, `Enhanced`, `TotalSlotsText`). `Generator` adds `TotalSlots()`, `TotalSlotsBig()`, `EncodeSlotBig(*big.Int)`, `DecodeSlotBig(string)` (feature capacities may exceed int64).
+`NewWithOptions`, `EncodeWithOptions`, `DecodeWithOptions`, `NewValidatorWithOptions`, `CapacityForOptions`, `CapacityForOptionsBig`, `CapacityForOptions128`, `ValidateCode`, `ValidateChecksum`, `SuggestCorrections`, `FormatV1`, and `Generator.Format()` include extended metadata (`ChecksumEnabled`, `ChecksumVersion`, `ChecksumWidth`, `ReadabilityEnabled`, `MaxConsecutiveSame`, `MaxTotalOccurrencesPerCharacter`, `ForbiddenPatternsCount`, `CheckChecksumBoundary`, `Enhanced`, `Cryptographic`, `CryptographicSuite`, `CryptographicAlgorithm`, `CryptographicRounds`, `CryptographicDomainBits`, `TotalSlotsText`). `Generator` adds `TotalSlots()`, `TotalSlotsBig()`, `EncodeSlotBig(*big.Int)`, `DecodeSlotBig(string)` (feature capacities may exceed int64).
 
 ## Capacity (> int64)
 
@@ -543,7 +565,7 @@ func CapacityForOptions128(options Options) (Int128, error)
 ```go
 func ValidateCode(code string, options Options) (FormatValidation, error)
 func ValidateChecksum(code string, options Options) (ChecksumValidation, error)
-func ParseFeatureSettingsJSON(settingsJSON string) (Options, error) // supports enhanced/checksum/readability JSON; empty = no features
+func ParseFeatureSettingsJSON(settingsJSON string) (Options, error) // supports enhanced/cryptographic/checksum/readability JSON; empty = no features
 func SuggestCorrections(input string, options CorrectionOptions) (CorrectionResult, error)
 ```
 
@@ -577,7 +599,74 @@ func IsStructuredSeed(value string) bool
 func CanonicalStructuredConfig(options Options) (StructuredSeedConfig, error)
 ```
 
-`StructuredSeed` is immutable; methods: `String/Serialize`, `Verify`, `Generator`, `InspectJSON`, `MasterSeed`, `RandomPart`, `SeedValue`, `Configuration`, `Hash`, `Version`, `SpecialIdentifier`, `LegacySeedMaterialPresent`, `HasSignature`, `SignatureAlgorithm`, `SignatureVersion`, `SignatureKeyID`, `SignatureBytes`, plus signing/verification methods below. `Configuration()` returns a copy with `legacy_seed_material` masked (`LegacySeedMaterialPresent()` reports its presence without exposing the material). Layout: `<master_hex32>.<HIDSEED1>.<config_b64url>.<sha256_hex>[.<signature_block>]`. New seeds derive the V1 encoding seed via HKDF-SHA-256; migrated legacy seeds preserve original legacy material so legacy outputs reproduce exactly. Passing a Structured Seed string with `HIDSEED` identifier to `NewWithOptions/New/NewChecked/ValidateSeed` routes through structured parsing; explicit non-zero Options must canonically match embedded config or return `ErrStructuredSeedOptionsConflict`.
+`StructuredSeed` is immutable; methods: `String/Serialize`, `Verify`, `Generator`, `InspectJSON`, `MasterSeed`, `RandomPart`, `SeedValue`, `Configuration`, `Hash`, `Version`, `SpecialIdentifier`, `LegacySeedMaterialPresent`, `HasSignature`, `SignatureAlgorithm`, `SignatureVersion`, `SignatureKeyID`, `SignatureBytes`, plus signing/verification methods below. `Configuration()` returns a copy with `legacy_seed_material` masked (`LegacySeedMaterialPresent()` reports its presence without exposing the material). Layout: `<master_hex32>.<HIDSEED1>.<config_b64url>.<sha256_hex>[.<signature_block>]`. New seeds derive the encoding seed via HKDF-SHA-256; migrated legacy seeds preserve original legacy material so legacy outputs reproduce exactly. With `Options.Cryptographic` enabled the structured configuration contains `features.cryptographic = {"enabled":true,"suite":"ff1-cyclewalk-v1"}` (omitted entirely when disabled); the generator's PRP key is derived from the 16-byte Master Seed and the canonical configuration digest, not from `SeedValue()`. Migrated legacy seeds cannot enable cryptographic mode (`ErrCryptographicSeedRequired`). Passing a Structured Seed string with `HIDSEED` identifier to `NewWithOptions/New/NewChecked/ValidateSeed` routes through structured parsing; explicit non-zero Options must canonically match embedded config or return `ErrStructuredSeedOptionsConflict`.
+
+## Cryptographic mode
+
+```go
+const (
+    CryptographicVersion   = 1
+    CryptographicSuite     = "ff1-cyclewalk-v1"
+    CryptographicAlgorithm = "ff1-aes256"
+    CryptographicRounds    = 10
+    CryptographicKeyBytes  = 32
+    CryptographicMinDomain = 1000000
+    CryptographicTweak     = "handyid-v1-cryptographic-prp:ff1-cyclewalk-v1"
+)
+```
+
+Cryptographic mode (`Options{Cryptographic: true}`, JSON `{"cryptographic":true}`, CLI
+`-cryptographic`) replaces the default permutation with a keyed permutation over the
+exact legal-ID set. `slot - 1` is ranked by `Rank_C` / `Unrank_C` (which include checksum
+and readability boundary constraints), permuted by NIST SP 800-38G FF1 (AES-256, 10
+rounds, radix 2, length `n = ceil(log2 N)` over `[0, 2^n-1]`), and restricted to
+`[0, N-1]` by Cycle Walking. Decoding validates length/alphabet/checksum/readability,
+computes `Rank_C`, applies inverse FF1 Cycle Walking, and recovers `slot = rank + 1`.
+Capacity, external ID form, and all other optional features are unchanged.
+
+- **Seed requirement:** `Options.Cryptographic` requires a high-entropy Structured Seed
+  with a 128-bit Master Seed (`GenerateStructuredSeed`, `StructureSeed`, or an equivalent
+  serialized Structured Seed). Passing a legacy seed string or a migrated legacy seed
+  returns `ErrCryptographicSeedRequired` (`cryptographic_seed_required`).
+- **Minimum domain:** the enclosing binary FF1 domain must satisfy `2^n >= 1,000,000`
+  (NIST SP 800-38G Rev.1 2pd draft); otherwise construction/capacity returns
+  `ErrCryptographicDomain` (`cryptographic_domain`) with no fallback to the old
+  permutation. Default 4–12: `N = 4311578947360000`, `n = 52`; Enhanced 4–16: `n = 64`;
+  a 4-character-only 160,000 domain is rejected.
+- **Key derivation:** 32-byte AES-256 key = HKDF-SHA-256(IKM = 16-byte Master Seed,
+  salt = `handyid-cryptographic-prp-v1`, info = `handyid-v1-ff1-cyclewalk-v1` || `0x00`
+  || SHA-256(canonical Structured Seed config)); fixed FF1 tweak above. Never uses the
+  encoding seed or the Ed25519 private key.
+- **Length distribution:** because the permutation runs over the entire legal-ID rank
+  domain, Cryptographic mode does not fill shortest IDs first; outputs can use any
+  allowed length and are predominantly at the configured maximum (default 4–12: about
+  95% are 12 characters).
+- **Composition:** works independently with checksum, readability, Enhanced, candidate
+  correction, and Ed25519; `Format` reports `Cryptographic`, `CryptographicSuite`,
+  `CryptographicAlgorithm`, `CryptographicRounds`, `CryptographicDomainBits`.
+- **Token use and limits:** with a high-entropy Structured Seed and a sufficiently large
+  domain, IDs are keyed pseudorandom identifiers and can be used as opaque token-style
+  identifiers when the application also implements authorization, expiry/revocation,
+  replay handling, transport protection, and key rotation. FF1 is a standard primitive,
+  but the Cycle Walking/rank/unrank composition is not an NIST-certified whole
+  construction; the mode does not enlarge the domain (short IDs remain weak/enumerable),
+  does not hide observed mappings, is deterministic (no per-token randomness), leaks all
+  mappings if the Master Seed/key leaks, and is not a substitute for password hashing,
+  MACs, signatures, or access control.
+
+```go
+seed, _ := handyid.StructureSeed("000102030405060708090a0b0c0d0e0f",
+    handyid.Options{Cryptographic: true})
+g, _ := seed.Generator()
+code, _ := g.EncodeSlot(1)       // "PTPHtneHR3j3"
+slot, _ := g.DecodeSlot(code)    // 1
+
+// Combine with Enhanced (both apply; capacity stays Enhanced's capacity):
+combined, _ := handyid.GenerateStructuredSeed(handyid.Options{
+    Enhanced: true, Cryptographic: true,
+})
+_ = combined
+```
 
 ## Optional Ed25519 signature
 
@@ -598,4 +687,4 @@ func ParseAndVerifyStructuredSeed(value string, publicKey ed25519.PublicKey) (*S
 
 ## Error values
 
-`ErrCapacityOverflow`, `ErrChecksumNotEnabled`, `ErrChecksumMismatch`, `ErrInvalidCharacter`, `ErrUnsupportedChecksumBase`, `ErrUnsupportedChecksumVersion`, `ErrUnknownFormatVersion`, `ErrProfileRequired`, `ErrUnknownKeyID`, `ErrInvalidProfile`, `ErrReadabilityViolation`, `ErrInvalidReadability`, `ErrReadabilityCapacity`, `ErrStructuredSeedOptionsConflict`, `ErrInvalidEnhancedProfile`, `ErrInvalidMasterSeed`, `ErrInvalidStructuredSeed`, `ErrUnsupportedSeedVersion`, `ErrUnsupportedEncodingAlgorithm`, `ErrStructuredSeedHashMismatch`, `ErrUnsupportedSeedConfigField`, plus Ed25519 errors above.
+`ErrCapacityOverflow`, `ErrChecksumNotEnabled`, `ErrChecksumMismatch`, `ErrInvalidCharacter`, `ErrUnsupportedChecksumBase`, `ErrUnsupportedChecksumVersion`, `ErrUnknownFormatVersion`, `ErrProfileRequired`, `ErrUnknownKeyID`, `ErrInvalidProfile`, `ErrReadabilityViolation`, `ErrInvalidReadability`, `ErrReadabilityCapacity`, `ErrStructuredSeedOptionsConflict`, `ErrInvalidEnhancedProfile`, `ErrInvalidMasterSeed`, `ErrCryptographicSeedRequired`, `ErrCryptographicDomain`, `ErrUnsupportedCryptographicSuite`, `ErrInvalidStructuredSeed`, `ErrUnsupportedSeedVersion`, `ErrUnsupportedEncodingAlgorithm`, `ErrStructuredSeedHashMismatch`, `ErrUnsupportedSeedConfigField`, plus Ed25519 errors above.

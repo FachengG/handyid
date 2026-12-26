@@ -9,8 +9,7 @@ This artifact is the `handyid` CLI compiled with Go for **WASI preview 1**
 (`GOOS=wasip1 GOARCH=wasm`). It runs in any WASI preview 1 runtime (wasmtime, wazero,
 WasmEdge, Node `node:wasi`) with no native platform binary.
 
-The core arithmetic (SHA-256-derived alphabet shuffle and four-round Feistel permutation)
-is compiled to WebAssembly, giving deterministic, collision-free, reversible IDs with no
+The core arithmetic (SHA-256-derived alphabet shuffle and default four-round Feistel permutation, or FF1/AES-256 + Cycle Walking with `cryptographic=true`) is compiled to WebAssembly, giving deterministic, collision-free, reversible IDs with no
 runtime randomness. No WASI runtime is bundled: provide your own preferred runtime.
 
 > **Built for human-in-the-loop work:** IoT devices labeled in the field, takeaway and
@@ -141,7 +140,7 @@ wasmtime handyid-wasi.wasm decode -seed 42 -code 4R -min-length 2 -max-length 4
 # {"code":"4R","ok":true,"slot":1,"slot_text":"1"}
 
 wasmtime handyid-wasi.wasm version
-# {"build_version":"v1.0.6","format_version":1,"go_version":"go1.27.x","name":"handyid"}
+# {"build_version":"v1.0.7","format_version":1,"go_version":"go1.27.x","name":"handyid"}
 ```
 
 ### Errors and exit codes
@@ -172,6 +171,7 @@ stored IDs.
 ### Optional features (off by default)
 
 Enhanced mode: `handyid-wasi.wasm encode -seed SEED -slot 1 -enhanced`.
+Cryptographic mode requires a high-entropy Structured Seed: `handyid seed generate -cryptographic`, then `handyid encode -structured-seed <seed> -slot 1`; it uses FF1/AES-256 + Cycle Walking over the exact legal-ID rank domain and leaves capacity unchanged; with that seed, slot 1 encodes to `PTPHtneHR3j3`. With a high-entropy Structured Seed and a sufficiently large domain, Cryptographic mode IDs can be used as opaque token-style identifiers when the application also implements authorization, expiry/revocation, and key rotation.
 
 ### Feature examples
 

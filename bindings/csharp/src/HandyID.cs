@@ -49,6 +49,7 @@ public static class Generator
     public const int ChecksumWidth = 1;
     public const string ChecksumSettings = "{\"checksum\":{\"enabled\":true,\"version\":1}}";
     public const string EnhancedSettings = "{\"enhanced\":true}";
+    public const string CryptographicSettings = "{\"cryptographic\":true}";
     public const string ReadabilityDefaultSettings = "{\"readability\":{\"enabled\":true}}";
     public static readonly long TotalSlots = ComputeTotalSlots(BaseAlphabet.Length);
 
@@ -446,6 +447,9 @@ public static class Generator
             case -34: throw new HandyIdException("unsupported_signature_version", "handyid: unsupported signature version");
             case -35: throw new HandyIdException("malformed_signature_block", "handyid: malformed signature block");
             case -36: throw new HandyIdException("capacity_overflow", "handyid: capacity exceeds two int64 (128-bit) limit");
+            case -37: throw new HandyIdException("cryptographic_seed_required", "handyid: cryptographic mode requires a high-entropy structured seed");
+            case -38: throw new HandyIdException("cryptographic_domain", "handyid: cryptographic mode domain is too small");
+            case -39: throw new HandyIdException("unsupported_cryptographic_suite", "handyid: unsupported cryptographic suite");
             default: throw new HandyIdException("internal", $"handyid: internal error (status {status})");
         }
     }

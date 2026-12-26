@@ -52,6 +52,9 @@ package main
 #define HANDYID_ERR_UNSUPPORTED_SIGNATURE_VERSION -34
 #define HANDYID_ERR_MALFORMED_SIGNATURE_BLOCK -35
 #define HANDYID_ERR_CAPACITY_OVERFLOW -36
+#define HANDYID_ERR_CRYPTOGRAPHIC_SEED_REQUIRED -37
+#define HANDYID_ERR_CRYPTOGRAPHIC_DOMAIN -38
+#define HANDYID_ERR_UNSUPPORTED_CRYPTOGRAPHIC_SUITE -39
 */
 import "C"
 
@@ -100,6 +103,9 @@ const (
 	statusUnsupportedSignatureVersion   = C.int(-34)
 	statusMalformedSignatureBlock       = C.int(-35)
 	statusCapacityOverflow              = C.int(-36)
+	statusCryptographicSeedRequired     = C.int(-37)
+	statusCryptographicDomain           = C.int(-38)
+	statusUnsupportedCryptographicSuite = C.int(-39)
 )
 
 func main() {}
@@ -181,6 +187,12 @@ func statusFor(err error) C.int {
 		return statusMalformedSignatureBlock
 	case errors.Is(err, handyid.ErrCapacityOverflow):
 		return statusCapacityOverflow
+	case errors.Is(err, handyid.ErrCryptographicSeedRequired):
+		return statusCryptographicSeedRequired
+	case errors.Is(err, handyid.ErrCryptographicDomain):
+		return statusCryptographicDomain
+	case errors.Is(err, handyid.ErrUnsupportedCryptographicSuite):
+		return statusUnsupportedCryptographicSuite
 	default:
 		return statusInternal
 	}
@@ -537,6 +549,7 @@ func featureOptions(alphabet *C.char, minLength, maxLength C.int, settings *C.ch
 		return handyid.Options{}, statusFor(err)
 	}
 	options.Enhanced = parsed.Enhanced
+	options.Cryptographic = parsed.Cryptographic
 	options.Checksum = parsed.Checksum
 	options.Readability = parsed.Readability
 	return options, statusOK

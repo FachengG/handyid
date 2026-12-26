@@ -15,10 +15,10 @@
 
 **设计理念。** 物联网设备开局配置、农场记录、外卖柜台，以及户外配送、巡检和维修工作，
 往往仍然依赖人工手写标识符。`handyid` 的存在就是为了降低这些环节中人工转录错误的
-概率：编码简短、使用不含易混淆字形且区分大小写的字母表、将顺序槽位打散分布（这只是
-视觉副作用，并非安全措施），并且无需数据库即可确定性地映射回槽位。非法编码错误会
-列出允许的字母表，作为手工录入时的核对手段，让看错的字形或错误的大小写更容易被
-发现。
+概率：编码简短、使用不含易混淆字形且区分大小写的字母表、将顺序槽位打散分布（在默认
+功能集下这主要是视觉辅助，并非安全保证；需要密钥化不可预测性时请开启 Cryptographic
+模式），并且无需数据库即可确定性地映射回槽位。非法编码错误会列出允许的字母表，作为
+手工录入时的核对手段，让看错的字形或错误的大小写更容易被发现。
 
 所有示例均使用文档中的种子 `"42"`：
 
@@ -155,7 +155,7 @@ handyid validate -seed 42 -code JaD3x
 
 ## 可选功能
 
-可选功能：checksum、Readability、候选纠错、本地 Profile、Structured Seed、两个 int64 拼装容量（128-bit 上限）以及可选 Ed25519 Structured Seed 签名。这些功能默认关闭；未显式开启时行为不变。具体接口见各语言指南，配置/格式/签名状态/容量/安全说明见 [可选功能文档](../docs/FEATURES.zh-CN.md)。
+可选功能：checksum、Readability、候选纠错、本地 Profile、Structured Seed、两个 int64 拼装容量（128-bit 上限）、可选 Ed25519 Structured Seed 签名，以及可选 Cryptographic 模式（FF1/AES-256 + Cycle Walking，覆盖完整合法 ID 排名域，要求高熵 Structured Seed）。这些功能默认关闭；未显式开启时行为不变。开启 Cryptographic 模式且域足够大时，ID 具备密码学不可预测性，可在应用自行实现授权、过期/撤销与密钥轮换的前提下用作令牌类不透明标识符；具体接口见各语言指南，配置/格式/签名状态/容量/安全说明见 [可选功能文档](../docs/FEATURES.zh-CN.md)。
 
 ## 产物矩阵
 
@@ -198,7 +198,7 @@ handyid validate -seed 42 -code JaD3x
     </tr>
     <tr>
       <td align="center">C ABI 共享库</td>
-      <td align="center">CI 产物 <code>dist/c/&lt;os&gt;-&lt;arch&gt;/libhandyid.{dylib,so}</code> / <code>handyID.dll</code>；头文件 <code>bindings/c/handyid.h</code>（发布为 <code>dist/c/handyid.h</code>）</td>
+      <td align="center">CI 产物 <code>dist/c/&lt;os&gt;-&lt;arch&gt;/libhandyid.{dylib,so}</code> / <code>handyid.dll</code>；头文件 <code>bindings/c/handyid.h</code>（发布为 <code>dist/c/handyid.h</code>）</td>
       <td align="center">C、C++、Rust、Ruby FFI、LuaJIT、Python <code>ctypes</code> 及其他 FFI 调用方</td>
     </tr>
     <tr>
@@ -213,12 +213,12 @@ handyid validate -seed 42 -code JaD3x
     </tr>
     <tr>
       <td align="center">JavaScript/TypeScript WASM 桥接</td>
-      <td align="center"><code>dist/wasm/handyid-js.wasm</code> + <code>dist/wasm/wasm_exec.js</code> + <code>bindings/js/handyid.mjs</code> + <code>bindings/js/handyID.d.ts</code></td>
+      <td align="center"><code>dist/wasm/handyid-js.wasm</code> + <code>dist/wasm/wasm_exec.js</code> + <code>bindings/js/handyid.mjs</code> + <code>bindings/js/handyid.d.ts</code></td>
       <td align="center">Node.js 18+ ESM 及浏览器</td>
     </tr>
     <tr>
       <td align="center">TypeScript / npm 包</td>
-      <td align="center"><code>bindings/js/package.json</code> + <code>handyid.mjs</code> + <code>handyID.d.ts</code> + <code>README.md</code> + <code>README.zh-CN.md</code>；<code>scripts/package-js.sh</code> 暂存发布 tarball，并捆绑 <code>handyid-js.wasm</code> + <code>wasm_exec.js</code></td>
+      <td align="center"><code>bindings/js/package.json</code> + <code>handyid.mjs</code> + <code>handyid.d.ts</code> + <code>README.md</code> + <code>README.zh-CN.md</code>；<code>scripts/package-js.sh</code> 暂存发布 tarball，并捆绑 <code>handyid-js.wasm</code> + <code>wasm_exec.js</code></td>
       <td align="center">Node.js 18+ 及 TypeScript 用户</td>
     </tr>
     <tr>
@@ -233,12 +233,12 @@ handyid validate -seed 42 -code JaD3x
     </tr>
     <tr>
       <td align="center">Java 绑定</td>
-      <td align="center"><code>bindings/java/src/handyID/handyID.java</code> + CI 构建的 <code>dist/java/handyid.jar</code></td>
+      <td align="center"><code>bindings/java/src/handyid/HandyID.java</code> + CI 构建的 <code>dist/java/handyid.jar</code></td>
       <td align="center">JDK 22+（<code>java.lang.foreign</code>）</td>
     </tr>
     <tr>
       <td align="center">C# 绑定</td>
-      <td align="center"><code>bindings/csharp/src/handyID.cs</code>（+ <code>handyID.csproj</code>）</td>
+      <td align="center"><code>bindings/csharp/src/HandyID.cs</code>（+ <code>HandyId.csproj</code>）</td>
       <td align="center">.NET 6+（P/Invoke；测试使用 .NET 8 SDK）</td>
     </tr>
   </tbody>

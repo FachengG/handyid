@@ -31,6 +31,7 @@ type SeedProfile struct {
 	MaxLength     int                 `json:"max_length,omitempty"`
 	Checksum      *ChecksumOptions    `json:"checksum,omitempty"`
 	Readability   *ReadabilityOptions `json:"readability,omitempty"`
+	Cryptographic bool                `json:"cryptographic,omitempty"`
 }
 
 // ProfileFile is the on-disk JSON schema for local seed profiles.
@@ -120,9 +121,10 @@ func cloneSeedProfile(profile SeedProfile) SeedProfile {
 
 func (p SeedProfile) options() Options {
 	options := Options{
-		Alphabet:  p.Alphabet,
-		MinLength: p.MinLength,
-		MaxLength: p.MaxLength,
+		Alphabet:      p.Alphabet,
+		MinLength:     p.MinLength,
+		MaxLength:     p.MaxLength,
+		Cryptographic: p.Cryptographic,
 	}
 	if p.Checksum != nil && p.Checksum.Enabled {
 		value := *p.Checksum

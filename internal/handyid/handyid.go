@@ -64,9 +64,13 @@
 // place; introduce a new format version and migrate old values instead.
 //
 // A [Generator] and [Validator] are immutable after construction and safe for
-// concurrent use by multiple goroutines. Codes are identifiers, not secrets or
-// authorization credentials: anyone who knows the seed can enumerate and decode
-// them.
+// concurrent use by multiple goroutines. Without [Options.Cryptographic], codes
+// are identifiers rather than secrets or authorization credentials: anyone who
+// knows the seed and alphabet can enumerate and decode them. With Cryptographic
+// mode enabled and a high-entropy Structured Seed, IDs use a keyed
+// FF1/AES-256 + Cycle Walking permutation and can serve as opaque token-style
+// identifiers within the documented domain and key-management limits; still
+// enforce authorization separately and protect the Master Seed.
 package handyid
 
 import (
@@ -180,6 +184,15 @@ type Options struct {
 	// length 4..16, and all rules stored in Structured Seeds. The zero value
 	// (false) is the Basic profile with all optional features disabled.
 	Enhanced bool
+	// Cryptographic enables the optional Cryptographic mode (disabled by
+	// default). It keeps the format v1 external layout, alphabet, length
+	// segments, checksum, readability and Structured Seed behavior, but
+	// replaces the deterministic format v1 permutation with FF1 (NIST SP
+	// 800-38G, AES-256) plus cycle walking over the exact legal-ID rank
+	// domain. It requires a Structured Seed with a 128-bit high-entropy
+	// Master Seed and composes independently with checksum, readability,
+	// Enhanced and Structured Seed signatures.
+	Cryptographic bool
 }
 
 // Format is read-only metadata describing the rules a Generator implements.
@@ -227,6 +240,20 @@ type Format struct {
 	CheckChecksumBoundary bool
 	// Enhanced reports whether the fixed Enhanced profile is active.
 	Enhanced bool
+	// Cryptographic reports whether the optional Cryptographic mode is active.
+	Cryptographic bool
+	// CryptographicSuite is the active cryptographic suite identifier
+	// ("ff1-cyclewalk-v1"), or empty when Cryptographic mode is disabled.
+	CryptographicSuite string
+	// CryptographicAlgorithm is the active cryptographic primitive label
+	// ("ff1-aes256"), or empty when Cryptographic mode is disabled.
+	CryptographicAlgorithm string
+	// CryptographicRounds is the FF1 round count (10) when Cryptographic mode
+	// is active, or 0 when disabled.
+	CryptographicRounds int
+	// CryptographicDomainBits is n = ceil(log2(N)) for the enclosing binary
+	// FF1 domain when Cryptographic mode is active, or 0 when disabled.
+	CryptographicDomainBits int
 	// TotalSlotsText is the decimal capacity when it exceeds int64 (empty for
 	// original format v1, where TotalSlots is always exact).
 	TotalSlotsText string
@@ -277,6 +304,11 @@ type Generator struct {
 	features *featureConfig
 	// featureTotal is the arbitrary-precision capacity when features are on.
 	featureTotal *big.Int
+	// crypto is the FF1 cipher used by the optional Cryptographic mode; nil
+	// unless Cryptographic mode is enabled.
+	crypto *ff1Cipher
+	// cryptoBits is n = ceil(log2(N)) for the enclosing binary FF1 domain.
+	cryptoBits int
 }
 
 // roundCoeffs holds the deterministic coefficients of one Feistel round.
@@ -470,6 +502,12 @@ func BasicOptions() Options { return Options{} }
 // length defaults 4..16.
 func EnhancedOptions() Options { return Options{Enhanced: true} }
 
+// CryptographicOptions returns Options with only the optional Cryptographic
+// mode enabled. Combine with Enhanced or other features by setting
+// Options.Cryptographic directly alongside them. Cryptographic mode requires
+// a high-entropy Structured Seed with a 128-bit Master Seed.
+func CryptographicOptions() Options { return Options{Cryptographic: true} }
+
 // New creates a generator using the default alphabet. It panics with
 // [ErrInvalidSeed] if seed is empty or whitespace-only; use [NewChecked] to
 // receive an error instead.
@@ -513,8 +551,11 @@ func NewWithOptions(seed string, options Options) (*Generator, error) {
 	if err := ValidateSeed(seed); err != nil {
 		return nil, err
 	}
+	if options.Cryptographic {
+		return nil, fmt.Errorf("%w: use a Structured Seed with a 128-bit Master Seed", ErrCryptographicSeedRequired)
+	}
 	if featureOptionsEnabled(options) {
-		return newFeatureGenerator(seed, options)
+		return newFeatureGenerator(seed, options, nil, nil)
 	}
 	minLength, maxLength, err := resolveLengths(options.MinLength, options.MaxLength)
 	if err != nil {

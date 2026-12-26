@@ -94,12 +94,23 @@ type StructuredSeedFeatureToggle struct {
 	Enabled bool `json:"enabled"`
 }
 
+// StructuredSeedCryptographicConfig is the canonical Cryptographic mode
+// feature state stored in a Structured Seed. The field is omitted entirely
+// when Cryptographic mode is disabled so existing canonical configurations and
+// digests stay unchanged. Suite identifies the permutation construction and
+// must be CryptographicSuite in this version.
+type StructuredSeedCryptographicConfig struct {
+	Enabled bool   `json:"enabled"`
+	Suite   string `json:"suite"`
+}
+
 // StructuredSeedFeatures is the complete feature configuration stored in a
 // Structured Seed. All features default to disabled.
 type StructuredSeedFeatures struct {
-	Checksum            StructuredSeedChecksumConfig    `json:"checksum"`
-	Readability         StructuredSeedReadabilityConfig `json:"readability"`
-	CandidateCorrection StructuredSeedFeatureToggle     `json:"candidate_correction"`
+	Checksum            StructuredSeedChecksumConfig       `json:"checksum"`
+	Readability         StructuredSeedReadabilityConfig    `json:"readability"`
+	CandidateCorrection StructuredSeedFeatureToggle        `json:"candidate_correction"`
+	Cryptographic       *StructuredSeedCryptographicConfig `json:"cryptographic,omitempty"`
 }
 
 // User-facing profile names stored in Structured Seed configuration.
@@ -157,7 +168,8 @@ func looksLikeStructuredSeed(value string) bool {
 
 func isZeroOptions(options Options) bool {
 	return options.Alphabet == "" && options.MinLength == 0 && options.MaxLength == 0 &&
-		options.Checksum == nil && options.Readability == nil && options.CandidateCorrection == nil
+		options.Checksum == nil && options.Readability == nil && options.CandidateCorrection == nil &&
+		!options.Enhanced && !options.Cryptographic
 }
 
 func structuredSeedOptionsMatch(structured *StructuredSeed, options Options) (bool, error) {
@@ -237,6 +249,12 @@ func CanonicalStructuredConfig(options Options) (StructuredSeedConfig, error) {
 			CandidateCorrection: StructuredSeedFeatureToggle{Enabled: options.CandidateCorrection != nil && options.CandidateCorrection.Enabled},
 		},
 	}
+	if options.Cryptographic {
+		config.Features.Cryptographic = &StructuredSeedCryptographicConfig{
+			Enabled: true,
+			Suite:   CryptographicSuite,
+		}
+	}
 	if featureOptionsEnabled(options) {
 		featureCfg, minLength, maxLength, _, err := buildFeatureConfig(options)
 		if err != nil {
@@ -298,6 +316,9 @@ func canonicalConfigBytes(config StructuredSeedConfig) ([]byte, error) {
 		return nil, fmt.Errorf("%w: profile %q", ErrInvalidStructuredSeed, config.Profile)
 	}
 	if config.LegacySeedMaterial != "" {
+		if config.Features.Cryptographic != nil && config.Features.Cryptographic.Enabled {
+			return nil, fmt.Errorf("%w: migrated legacy seeds cannot enable cryptographic mode", ErrCryptographicSeedRequired)
+		}
 		if _, err := base64.RawURLEncoding.DecodeString(config.LegacySeedMaterial); err != nil {
 			return nil, fmt.Errorf("%w: invalid legacy seed material", ErrInvalidStructuredSeed)
 		}
@@ -306,7 +327,7 @@ func canonicalConfigBytes(config StructuredSeedConfig) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := NewWithOptions("structured-seed-config-validation", options); err != nil {
+	if err := validateOptionsForConfig(options); err != nil {
 		return nil, err
 	}
 	var buffer bytes.Buffer
@@ -374,6 +395,15 @@ func (c StructuredSeedConfig) options() (Options, error) {
 			ErrInvalidStructuredSeed)
 	}
 	options.CandidateCorrection = &FeatureToggle{Enabled: c.Features.CandidateCorrection.Enabled}
+	if c.Features.Cryptographic != nil {
+		if !c.Features.Cryptographic.Enabled {
+			return Options{}, fmt.Errorf("%w: disabled cryptographic feature must be omitted", ErrInvalidStructuredSeed)
+		}
+		if c.Features.Cryptographic.Suite != CryptographicSuite {
+			return Options{}, fmt.Errorf("%w: %q", ErrUnsupportedCryptographicSuite, c.Features.Cryptographic.Suite)
+		}
+		options.Cryptographic = true
+	}
 	switch c.Profile {
 	case ProfileEnhanced:
 		if !c.Features.Checksum.Enabled || c.Features.Checksum.Version != ChecksumVersion1 {
@@ -385,7 +415,7 @@ func (c StructuredSeedConfig) options() (Options, error) {
 		}
 		options.Enhanced = true
 	case ProfileBasic:
-		if c.Features.Checksum.Enabled || readability.Enabled || c.Features.CandidateCorrection.Enabled {
+		if c.Features.Checksum.Enabled || readability.Enabled || c.Features.CandidateCorrection.Enabled || options.Cryptographic {
 			return Options{}, fmt.Errorf("%w: basic profile must have all optional features disabled",
 				ErrInvalidStructuredSeed)
 		}
@@ -526,6 +556,9 @@ func StructureSeedFromMasterSeed(masterSeed []byte, options Options) (*Structure
 func MigrateLegacySeed(legacySeed string, options Options) (*StructuredSeed, error) {
 	if err := ValidateSeed(legacySeed); err != nil {
 		return nil, err
+	}
+	if options.Cryptographic {
+		return nil, fmt.Errorf("%w: migrated legacy seeds cannot enable cryptographic mode", ErrCryptographicSeedRequired)
 	}
 	config, err := CanonicalStructuredConfig(options)
 	if err != nil {
@@ -746,6 +779,10 @@ func (s *StructuredSeed) Configuration() StructuredSeedConfig {
 	}
 	config := s.config
 	config.Features.Readability.ForbiddenPatterns = append([]string{}, s.config.Features.Readability.ForbiddenPatterns...)
+	if s.config.Features.Cryptographic != nil {
+		cryptographic := *s.config.Features.Cryptographic
+		config.Features.Cryptographic = &cryptographic
+	}
 	// Never expose preserved legacy seed material through configuration views.
 	config.LegacySeedMaterial = ""
 	return config
@@ -821,7 +858,19 @@ func (s *StructuredSeed) Generator() (*Generator, error) {
 	if err := s.Verify(); err != nil {
 		return nil, err
 	}
-	return NewWithOptions(s.SeedValue(), s.Options())
+	options := s.Options()
+	if options.Cryptographic {
+		if s.config.LegacySeedMaterial != "" {
+			return nil, fmt.Errorf("%w: migrated legacy seeds cannot enable cryptographic mode", ErrCryptographicSeedRequired)
+		}
+		configBytes, err := canonicalConfigBytes(s.config)
+		if err != nil {
+			return nil, err
+		}
+		digest := sha256.Sum256(configBytes)
+		return newFeatureGenerator(s.SeedValue(), options, s.randomMaterial, digest[:])
+	}
+	return NewWithOptions(s.SeedValue(), options)
 }
 
 // IsStructuredSeed reports whether value carries the reserved structured seed

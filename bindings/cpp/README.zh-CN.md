@@ -5,7 +5,7 @@
 **简短、无歧义、便于人工识别的 ID，让人们阅读、书写、复制和重新录入时更少出错。**
 
 这是围绕 Go 编译的 `handyid` C 共享库的仅头文件 C++17 封装。核心运算（确定性字母表
-洗牌 + 四轮 Feistel 置换）以编译后的 Go 机器码运行，为手写 ID 工作流提供快速、无冲突
+洗牌 + 默认四轮 Feistel 置换，或 `cryptographic=true` 时的 FF1/AES-256 + Cycle Walking）以编译后的 Go 机器码运行，为手写 ID 工作流提供快速、无冲突
 的编码和精确的反向查找：物联网标签、农场记录、外卖小票、服装标签、户外配送与巡检单、
 维护记录。
 
@@ -112,7 +112,7 @@ int main() {
 - **人工错误优先的默认值**——字母表 `3457DFHJPRTaefhjnrty`（20 个字符）排除易混淆字形
   和容易混淆的大小写字母对（`0/O/o`、`1/I/i/L/l`、`2/Z/z`、`6/G/b`、`8/B`、`9/g`、
   `S/s`、`U/u`、`V/v`、`K/k`）；手工录入错误会包含允许的字母表和长度范围。
-- **确定、可逆、无冲突**——精确的 Feistel 逆运算；相同的种子 + 槽位始终得到相同的
+- **确定、可逆、无冲突**——精确逆运算（默认 Feistel 或 Cryptographic 的 FF1）；相同的种子 + 槽位始终得到相同的
   编码；无运行时随机数或重试循环。
 - **可定制**——每个 `Generator` 可使用自定义可打印 ASCII 字母表和长度范围
   （`1..32`，int64 安全）。
@@ -124,6 +124,8 @@ int main() {
 ### 可选功能（默认关闭）
 
 Enhanced 模式：`handyid::encodeWithFeatures(seed, slot, {}, 0, 0, "{\"enhanced\":true}")`。
+
+Cryptographic 模式：`handyid::structureSeed(masterHex, "", 0, 0, "{\"cryptographic\":true}")`，再用 `handyid::seedEncode(structuredSeed, slot)` / `seedDecode`；要求高熵 Structured Seed。示例：`handyid::seedEncode(handyid::structureSeed("000102030405060708090a0b0c0d0e0f", "", 0, 0, "{\"cryptographic\":true}"), 1)` 返回 `"PTPHtneHR3j3"`。 使用高熵 Structured Seed 且域足够大时，Cryptographic 模式 ID 可在应用自行实现授权、过期/撤销与密钥轮换的前提下用作令牌类不透明标识符。
 
 ### 功能示例
 
@@ -145,7 +147,7 @@ if (handyid::seedVerifyJson(signed_seed, keys.publicKey).find("\"valid\"") == st
 
 完整 API 文档（GitHub）：https://github.com/FachengG/handyid/blob/main/bindings/cpp/README.zh-CN.md
 
-`handyid.hpp` 以下可选功能默认关闭： `FeatureGenerator`、`capacityForOptions`、`capacityForOptions128`、`encodeWithFeatures`、`decodeWithFeatures`、`validCodeWithFeatures`、`validateChecksum`、`suggestCorrectionsJson`、Profile、Structured Seed（`structureSeed`、`generateSeed`、`migrateLegacySeed`、`inspectSeedJson`、`seedEncode`、`seedDecode`、`seedValidate`）以及可选 Ed25519（`ed25519Keygen`、`seedSign`、`seedVerifyJson`、`seedRemoveSignature`）。功能 JSON 如 `{"enhanced":true}`。详见 [可选功能文档](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.zh-CN.md)。
+`handyid.hpp` 以下可选功能默认关闭： `FeatureGenerator`、`capacityForOptions`、`capacityForOptions128`、`encodeWithFeatures`、`decodeWithFeatures`、`validCodeWithFeatures`、`validateChecksum`、`suggestCorrectionsJson`、Profile、Structured Seed（`structureSeed`、`generateSeed`、`migrateLegacySeed`、`inspectSeedJson`、`seedEncode`、`seedDecode`、`seedValidate`）以及可选 Ed25519（`ed25519Keygen`、`seedSign`、`seedVerifyJson`、`seedRemoveSignature`）。功能 JSON 如 `{"enhanced":true}`、`{"cryptographic":true}`。详见 [可选功能文档](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.zh-CN.md)。
 
 
 ## API 概览

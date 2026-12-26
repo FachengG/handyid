@@ -99,6 +99,9 @@ func (g *Generator) encodeFeatureSlotBig(slot *big.Int) (string, error) {
 		return "", ErrExhausted
 	}
 	cfg := g.features
+	if cfg.cryptographic {
+		return g.encodeCryptographicSlotBig(slot)
+	}
 	remaining := new(big.Int).Sub(slot, big.NewInt(1))
 	bigBase := big.NewInt(g.base)
 	if cfg.readability != nil {
@@ -181,6 +184,9 @@ func (g *Generator) decodeFeatureSlot(code string) (int64, error) {
 
 func (g *Generator) decodeFeatureSlotBig(code string) (*big.Int, error) {
 	cfg := g.features
+	if cfg.cryptographic {
+		return g.decodeCryptographicSlotBig(code)
+	}
 	if len(code) < g.minLength || len(code) > g.maxLength {
 		return nil, errInvalidLengthRange(len(code), g.minLength, g.maxLength)
 	}

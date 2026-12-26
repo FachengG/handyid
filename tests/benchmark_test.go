@@ -89,3 +89,78 @@ func mustEncodeBenchmark(b *testing.B, generator *Generator, slot int64) string 
 	}
 	return code
 }
+
+func BenchmarkEncodeSlotEnhanced(b *testing.B) {
+	generator := New("benchmark-seed")
+	enhanced, err := NewWithOptions("benchmark-seed", EnhancedOptions())
+	if err != nil {
+		b.Fatal(err)
+	}
+	_ = generator
+	slots := [...]int64{1, 42, 234257}
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		if _, err := enhanced.EncodeSlot(slots[i%len(slots)]); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeSlotCryptographic(b *testing.B) {
+	structured, err := StructureSeed("000102030405060708090a0b0c0d0e0f", Options{Cryptographic: true})
+	if err != nil {
+		b.Fatal(err)
+	}
+	generator, err := structured.Generator()
+	if err != nil {
+		b.Fatal(err)
+	}
+	slots := [...]int64{1, 42, 234257}
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		if _, err := generator.EncodeSlot(slots[i%len(slots)]); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkDecodeSlotCryptographic(b *testing.B) {
+	structured, err := StructureSeed("000102030405060708090a0b0c0d0e0f", Options{Cryptographic: true})
+	if err != nil {
+		b.Fatal(err)
+	}
+	generator, err := structured.Generator()
+	if err != nil {
+		b.Fatal(err)
+	}
+	codes := [...]string{
+		mustEncodeBenchmark(b, generator, 1),
+		mustEncodeBenchmark(b, generator, 234257),
+	}
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		if _, err := generator.DecodeSlot(codes[i%len(codes)]); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeSlotEnhancedCryptographic(b *testing.B) {
+	structured, err := StructureSeed("000102030405060708090a0b0c0d0e0f", Options{
+		Enhanced: true, Cryptographic: true,
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	generator, err := structured.Generator()
+	if err != nil {
+		b.Fatal(err)
+	}
+	slots := [...]int64{1, 42, 234257}
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		if _, err := generator.EncodeSlot(slots[i%len(slots)]); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

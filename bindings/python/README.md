@@ -21,6 +21,11 @@ library `ctypes` binding:
 - **Zero runtime dependencies** — Python standard library only (`ctypes`).
 - **Cross-language format compatibility** — verified against the same frozen golden
   vectors as the Go, JS/TS, Java, C#, C/C++, CLI and WASI implementations.
+- **Optional Cryptographic mode** — with `cryptographic=True` and a high-entropy
+  Structured Seed, IDs use a keyed NIST SP 800-38G FF1 (AES-256) + Cycle Walking
+  permutation and can serve as opaque token-style identifiers when the domain is large
+  enough and the application implements authorization, expiry/revocation, and key
+  rotation.
 
 > **Built for human-in-the-loop work:** IoT devices labeled in the field, takeaway and
 > food-delivery order tickets, farm plots and equipment, clothing labels, and outdoor
@@ -83,8 +88,7 @@ The identifier arithmetic is **not** implemented in Python. The core is written 
 and compiled into a native shared library (`libhandyid.so` / `libhandyid.dylib` /
 `handyid.dll`) which ships inside each wheel. Python calls it through `ctypes`:
 
-- the Feistel rounds, SHA-256-derived alphabet shuffle, validation and inverse all run
-  as compiled machine code, avoiding Python interpreter loops and allocations;
+- the default Feistel rounds (or cryptographic mode's FF1/AES-256 rounds), SHA-256-derived alphabet shuffle, validation and inverse all run as compiled machine code, avoiding Python interpreter loops and allocations;
 - the Go benchmark suite measures the core encode/decode in tens of nanoseconds per
   operation; the `ctypes` boundary adds only a small constant overhead;
 - the same Go implementation and golden vectors are shared with the Go, JS/TS, Java,
@@ -128,8 +132,7 @@ print(total_slots())                      # 4311578947360000
   `3457DFHJPRTaefhjnrty` excludes look-alike glyphs and confusing case pairs
   (`0/O/o`, `1/I/i/L/l`, `2/Z/z`, `6/G/b`, `8/B`, `9/g`, `S/s`, `U/u`, `V/v`, `K/k`).
 - **Deterministic & reversible** — the same seed and slot always map to the same code,
-  and decoding recovers the slot exactly (deterministic 4-round Feistel permutation; no
-  runtime randomness, salt or collision retry).
+  and decoding recovers the slot exactly (default deterministic 4-round Feistel permutation; `cryptographic=True` switches to FF1/AES-256 + Cycle Walking; no runtime randomness, salt or collision retry).
 - **Collision-free within every width segment** — mathematical bijection; codes grow
   from 4 to 12 characters (default) as each segment fills.
 - **Customizable defaults** — pass your own alphabet (`alphabet=`) and length bounds
@@ -145,6 +148,8 @@ print(total_slots())                      # 4311578947360000
 
 Enhanced mode: `FeatureGenerator(seed, enhanced=True)` or `encode_with_features(seed, slot, enhanced=True)`.
 
+Cryptographic mode: `FeatureGenerator(structured_seed, cryptographic=True)` / `structure_seed(master_hex, cryptographic=True)`; requires a high-entropy Structured Seed and raises `CryptographicSeedRequiredError` for legacy seeds. Slots are permuted across the full legal-ID rank domain, so outputs are predominantly at the configured maximum length (default 4–12: about 95% are 12 characters).
+
 ### Feature examples
 
 ```python
@@ -155,10 +160,18 @@ from handyid import (
 
 # Optional features are off unless explicitly enabled.
 g = FeatureGenerator("use-a-high-entropy-seed", enhanced=True)
-code = g.encode(1)                    # checksum + no adjacent identical chars
+code = g.encode(1)                    # "JD4H" — checksum + no adjacent identical chars
 assert g.decode(code) == 1
 assert g.valid(code)
 assert suggest_corrections(code, enhanced=True)["status"] == "VALID"
+
+# Cryptographic mode (requires a high-entropy Structured Seed).
+crypto_seed = structure_seed(
+    "000102030405060708090a0b0c0d0e0f", cryptographic=True,
+)
+crypto = FeatureGenerator(crypto_seed, cryptographic=True)
+crypto_code = crypto.encode(1)        # "PTPHtneHR3j3"
+assert crypto.decode(crypto_code) == 1
 
 seed = structure_seed("0123456789abcdef", enhanced=True)
 keys = seed_keygen()
@@ -171,14 +184,14 @@ Complete API documentation (GitHub): https://github.com/FachengG/handyid/blob/ma
 
 The following optional features are disabled by default:
 
-- `FeatureGenerator(seed, alphabet=None, min_length=None, max_length=None, *, enhanced=False, checksum=False, checksum_version=None, readability=False, max_consecutive_same=None, max_occurrences=None, forbidden_patterns=None, check_checksum_boundary=False)` with `.encode()/.decode()/.validate()/.valid()/.alphabet()/.total_slots()`
+- `FeatureGenerator(seed, alphabet=None, min_length=None, max_length=None, *, enhanced=False, cryptographic=False, checksum=False, checksum_version=None, readability=False, max_consecutive_same=None, max_occurrences=None, forbidden_patterns=None, check_checksum_boundary=False)` with `.encode()/.decode()/.validate()/.valid()/.alphabet()/.total_slots()`
 - `capacity_for_options(...)` (returns Python int; Enhanced capacity assembled from two int64 halves)
 - `encode_with_features`, `decode_with_features`, `validate_code`, `valid_code`, `validate_checksum`
 - `suggest_corrections(...)` returning the explicit deterministic result dictionary (`checksum_validated`, `status`, `candidates`, never modifies input)
 - Profiles: `profile_active_key_id`, `profile_encode`, `profile_decode(path, key_id, format_version, code)`
-- Structured Seeds: `structure_seed(random_material, ..., enhanced=True)`, `generate_seed`, `migrate_legacy_seed`, `inspect_seed`, `seed_encode`, `seed_decode`, `seed_validate`
+- Structured Seeds: `structure_seed(random_material, ..., enhanced=True, cryptographic=True)`, `generate_seed`, `migrate_legacy_seed`, `inspect_seed`, `seed_encode`, `seed_decode`, `seed_validate`
 - Optional Ed25519: `seed_keygen`, `seed_sign`, `seed_verify`, `seed_remove_signature`, `ed25519_key_fingerprint`; explicit verification states (`unsigned`, `signed_not_verified`, `valid`, `invalid`)
-- Typed errors include `ChecksumMismatchError`, `ReadabilityViolationError`, `InvalidStructuredSeedError`, `StructuredSeedHashMismatchError`, `SignatureVerificationFailedError`, `TrustedPublicKeyRequiredError`.
+- Typed errors include `ChecksumMismatchError`, `ReadabilityViolationError`, `InvalidStructuredSeedError`, `StructuredSeedHashMismatchError`, `SignatureVerificationFailedError`, `TrustedPublicKeyRequiredError`, `CryptographicSeedRequiredError`, `CryptographicDomainError`, `UnsupportedCryptographicSuiteError`.
 
 Full configuration/format/operations: [Optional Features](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.md).
 
@@ -194,7 +207,7 @@ Full configuration/format/operations: [Optional Features](https://github.com/Fac
   </thead>
   <tbody>
     <tr>
-      <td align="center"><code>handyID(seed, alphabet=None, min_length=None, max_length=None)</code></td>
+      <td align="center"><code>HandyID(seed, alphabet=None, min_length=None, max_length=None)</code></td>
       <td align="center">Seed-bound generator/validator. Empty/<code>None</code> alphabet selects the default; <code>None</code>/0 lengths select defaults 4..12. Raises <code>InvalidSeedError</code>, <code>InvalidAlphabetError</code> or <code>InvalidLengthError</code>.</td>
     </tr>
     <tr>
@@ -257,7 +270,11 @@ Exported constants: `FORMAT_VERSION`, `MIN_LENGTH`, `MAX_LENGTH`, `TOTAL_SLOTS`,
 
 Errors (all subclass `HandyIDError` with `.code`): `LibraryError`,
 `InvalidSeedError`, `InvalidAlphabetError`, `InvalidLengthError`, `ExhaustedError`,
-`InvalidCodeError`.
+`InvalidCodeError`, plus optional-feature exceptions including
+`CryptographicSeedRequiredError`, `CryptographicDomainError`,
+`UnsupportedCryptographicSuiteError`, `ChecksumMismatchError`,
+`ReadabilityViolationError`, `InvalidStructuredSeedError`,
+`StructuredSeedHashMismatchError`, and `SignatureVerificationFailedError`.
 
 ## Default format and constants
 

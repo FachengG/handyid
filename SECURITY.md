@@ -52,20 +52,60 @@ without changing the format.
 
 ## Security model
 
-`handyid` is a deterministic identifier system, **not** a security primitive. Its
-security properties are intentionally limited and documented.
+`handyid` is a deterministic identifier system. Its security properties depend on
+whether `cryptographic=true` is enabled: without it, the construction is not
+cryptographic; with it, the optional Cryptographic mode adds a keyed FF1/AES-256
+permutation under a high-entropy Structured Seed, with the limits described below.
 
-### Codes are identifiers, not secrets or credentials
+### When `cryptographic=true` is not enabled: not cryptographic secrets
 
-- Anyone who knows the seed and configured alphabet can enumerate every code and decode
-  every code. Possession of a code must not be treated as authorization; enforce
-  authorization separately.
-- Do not use handyID codes as authentication tokens, password-reset tokens,
-  authorization capabilities, session identifiers, API keys, or any token that must
-  resist an active attacker.
-- SHA-256 is used only to derive deterministic shuffle and round parameters. The seed is
-  a namespace parameter, not a secret key. The construction is not a MAC, signature,
-  encryption scheme, or password hash, and does not claim cryptographic unpredictability.
+- Without `cryptographic=true`, anyone who knows the seed and configured alphabet can
+  enumerate every code and decode every code. Possession of a code must not be treated
+  as authorization; enforce authorization separately.
+- Do not use codes generated without `cryptographic=true` as authentication tokens,
+  password-reset tokens, authorization capabilities, session identifiers, API keys, or
+  any token that must resist an active attacker.
+- The default encoding uses SHA-256 only to derive deterministic shuffle and round
+  parameters. The seed is a namespace parameter for that construction, not a secret
+  key; without `cryptographic=true` the construction is not a MAC, signature, encryption
+  scheme, or password hash, and does not claim cryptographic unpredictability.
+
+### Optional Cryptographic mode and token-style identifiers
+
+The opt-in Cryptographic mode (`Cryptographic: true` / `{"cryptographic":true}` /
+`-cryptographic`) replaces the default permutation on the exact legal-ID rank domain
+with NIST SP 800-38G FF1 (AES-256, 10 rounds, binary radix, length `n = ceil(log2 N)`)
+plus Cycle Walking. Its dedicated 32-byte PRP key is derived with HKDF-SHA-256 from a
+Structured Seed's 128-bit CSPRNG Master Seed and the canonical configuration digest;
+plain legacy seeds and migrated legacy seeds are rejected with
+`cryptographic_seed_required`. Minimum enclosing domain is `2^n >= 1,000,000` (NIST SP
+800-38G Rev.1 2pd draft); smaller domains return `cryptographic_domain` with no
+fallback to the previous permutation.
+
+When Cryptographic mode is enabled with a high-entropy Structured Seed and a
+sufficiently large ID domain, IDs are keyed pseudorandom identifiers: without the Master
+Seed an attacker cannot practically predict or forge unobserved IDs within the security
+bounds allowed by the domain size and observation/query volume. In that configuration
+handyID can be used for token-style opaque identifiers (for example access references,
+invitation codes, or one-time references) when the application also implements its own
+authorization, expiry/revocation, replay handling, transport protection, and key
+rotation. Token suitability is a property of the chosen configuration, not of every
+handyID ID.
+
+Limits: FF1 is a standardized primitive, but Cycle Walking plus rank/unrank plus the
+HandyID layers is not an NIST-certified whole construction; the code should be
+security-reviewed before relying on it in high-assurance adversarial settings. The mode
+does not enlarge the ID domain: the default 4-character segment still has only 160,000
+values and the default 4–12 domain has about 52 bits, so short IDs remain weak or
+enumerable for token use — choose longer lengths, a larger custom alphabet, or both for
+higher-value tokens. It does not hide mappings already observed by an attacker, does not
+prevent chosen-slot queries against an application endpoint, is deterministic (the same
+seed and slot always produce the same ID, with no per-token randomness, expiry, or
+revocation built in), and fails completely if the Master Seed or derived PRP key leaks.
+Predictability limits are bounded by the domain size and observation/query volume
+(birthday-type bounds), not just key length. IDs remain identifiers: enforce
+authorization separately, and do not treat a PRP as a replacement for password hashing,
+MACs, digital signatures, or secure credential storage.
 
 ### Wrong-seed and cross-seed behavior
 
@@ -75,10 +115,10 @@ validation and decodes to a **different slot** instead of failing. Callers that 
 multiple seeds must route codes by a stable component prefix or request context before
 decoding.
 
-### Default format v1 has no checksum; optional features exist
+### Default encoding has no checksum; optional features exist
 
-In the default Basic configuration (all optional features disabled), format v1 contains
-no checksum or check digit. Replacing a character with another allowed character produces
+In the default Basic configuration (all optional features disabled, including
+`cryptographic=true`), the encoding contains no checksum or check digit. Replacing a character with another allowed character produces
 another valid code and a different slot; malformed lengths, invalid characters, and wrong
 case are rejected, but allowed-character transcription errors and cross-seed codes are
 not detected by default decoding. Callers should confirm decoded slots against domain
@@ -148,7 +188,7 @@ misread character; this is usability behavior, not a security control.
 
 ## Out of scope
 
-- Misuse of codes as secrets or authorization credentials.
+- Misuse of codes generated without `cryptographic=true` as secrets or authorization credentials; exposing the Master Seed or derived PRP key.
 - Application-level issues such as storing seeds in files or logs where an attacker can
   read them, missing domain lookup after decoding, or mixing seeds without prefixes.
 - Denial of service caused by callers feeding unbounded input to `Normalize` without

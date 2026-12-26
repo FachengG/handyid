@@ -228,7 +228,10 @@ jobs:
           (cd "$GUID" && GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org \
             go list -m "github.com/FachengG/handyid@${TAG}")
           rm -rf "$GUID"
-          curl -fsS -o /dev/null "https://pkg.go.dev/github.com/FachengG/handyid@${TAG}" || true
+          # Ask pkg.go.dev to index the new version (POST /fetch; a GET on an
+          # unknown version just returns 404 without queueing a fetch).
+          curl -s -X POST -o /dev/null \
+            "https://pkg.go.dev/fetch/github.com/FachengG/handyid@${TAG}" || true
           echo "Go module release available: github.com/FachengG/handyid@${TAG}"
       - uses: actions/upload-artifact@v7
         with:
@@ -276,15 +279,23 @@ jobs:
           fi
           curl -fsS "https://proxy.golang.org/${ESCAPED}/@v/list" || true
           # pkg.go.dev indexes asynchronously after the proxy has the module.
-          # Poll the version page until it appears (up to 10 minutes).
+          # A plain GET of an unknown version only returns 404; indexing must be
+          # requested with POST /fetch/<module>@<version> (what the "Request"
+          # button on the 404 page does). Poll the version page until it appears
+          # (up to 10 minutes), re-requesting the fetch periodically.
+          VERSION_URL="https://pkg.go.dev/github.com/FachengG/handyid@${TAG}"
+          FETCH_URL="https://pkg.go.dev/fetch/github.com/FachengG/handyid@${TAG}"
           for attempt in $(seq 1 40); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' \
-              "https://pkg.go.dev/github.com/FachengG/handyid@${TAG}" || true)
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$VERSION_URL" || true)
             echo "pkg.go.dev attempt ${attempt}/40: HTTP ${code}"
             if [ "$code" = "200" ]; then
               curl -fsS -o /dev/null "https://pkg.go.dev/github.com/FachengG/handyid?tab=versions" || true
               echo "pkg.go.dev refreshed for github.com/FachengG/handyid@${TAG}"
               exit 0
+            fi
+            if [ "$attempt" = "1" ] || [ $((attempt % 4)) -eq 0 ]; then
+              curl -s -X POST -o /dev/null -w 'pkg.go.dev fetch request: HTTP %{http_code}\n' \
+                "$FETCH_URL" || true
             fi
             sleep 15
           done

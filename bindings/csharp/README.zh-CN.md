@@ -109,7 +109,7 @@ Console.WriteLine(Generator.TotalSlots);          // 4311578947360000
 - **人工错误优先的默认值**——字母表 `3457DFHJPRTaefhjnrty`（20 个字符）排除易混淆字形
   和容易混淆的大小写字母对（`0/O/o`、`1/I/i/L/l`、`2/Z/z`、`6/G/b`、`8/B`、`9/g`、
   `S/s`、`U/u`、`V/v`、`K/k`）；手工录入错误会包含所配置的字母表和长度范围。
-- **确定、可逆、无冲突**——精确的 Feistel 逆运算；无运行时随机数、盐值或冲突重试。
+- **确定、可逆、无冲突**——精确逆运算（默认 Feistel 或 Cryptographic 的 FF1）；无运行时随机数、盐值或冲突重试。
 - **可定制**——每个操作都可选自定义可打印 ASCII 字母表和自定义长度范围（`1..32`，
   int64 安全）。
 - **跨语言黄金测试向量**——与 Go、Python、JS/TS、Java、C/C++、CLI 和 WASI 使用相同
@@ -118,6 +118,8 @@ Console.WriteLine(Generator.TotalSlots);          // 4311578947360000
 ### 可选功能（默认关闭）
 
 Enhanced 模式：`Generator.EncodeWithFeatures(seed, slot, settingsJson: Generator.EnhancedSettings)`。
+
+Cryptographic 模式：`Generator.StructureSeed(masterHex, settingsJson: Generator.CryptographicSettings)`，再用 `Generator.SeedEncode(structuredSeed, slot)` / `SeedDecode`；要求高熵 Structured Seed。示例：`Generator.SeedEncode(Generator.StructureSeed("000102030405060708090a0b0c0d0e0f", settingsJson: Generator.CryptographicSettings), 1)` 返回 `"PTPHtneHR3j3"`。 使用高熵 Structured Seed 且域足够大时，Cryptographic 模式 ID 可在应用自行实现授权、过期/撤销与密钥轮换的前提下用作令牌类不透明标识符。
 
 ### 功能示例
 

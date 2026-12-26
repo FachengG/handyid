@@ -106,6 +106,9 @@ __all__ = [
     "UnsupportedSignatureVersionError",
     "MalformedSignatureBlockError",
     "CapacityOverflowError",
+    "CryptographicSeedRequiredError",
+    "CryptographicDomainError",
+    "UnsupportedCryptographicSuiteError",
 ]
 
 # Status codes owned by cmd/cshared/main.go.
@@ -142,6 +145,9 @@ _STATUS_UNSUPPORTED_SIGNATURE_ALGORITHM: Final = -33
 _STATUS_UNSUPPORTED_SIGNATURE_VERSION: Final = -34
 _STATUS_MALFORMED_SIGNATURE_BLOCK: Final = -35
 _STATUS_CAPACITY_OVERFLOW: Final = -36
+_STATUS_CRYPTOGRAPHIC_SEED_REQUIRED: Final = -37
+_STATUS_CRYPTOGRAPHIC_DOMAIN: Final = -38
+_STATUS_UNSUPPORTED_CRYPTOGRAPHIC_SUITE: Final = -39
 
 _INT64_MIN: Final = -(1 << 63)
 _INT64_MAX: Final = (1 << 63) - 1
@@ -350,6 +356,24 @@ class CapacityOverflowError(HandyIDError):
     code: str = "capacity_overflow"
 
 
+class CryptographicSeedRequiredError(HandyIDError):
+    """Cryptographic mode requires a high-entropy Structured Seed."""
+
+    code: str = "cryptographic_seed_required"
+
+
+class CryptographicDomainError(HandyIDError):
+    """Cryptographic mode binary FF1 domain is too small."""
+
+    code: str = "cryptographic_domain"
+
+
+class UnsupportedCryptographicSuiteError(HandyIDError):
+    """Unsupported cryptographic suite identifier."""
+
+    code: str = "unsupported_cryptographic_suite"
+
+
 _ERRORS: Final = {
     _STATUS_INVALID_SEED: (InvalidSeedError, InvalidSeedError.code, "seed is required"),
     _STATUS_EXHAUSTED: (ExhaustedError, ExhaustedError.code, "identifier slot space exhausted"),
@@ -473,6 +497,18 @@ _ERRORS: Final = {
     ),
     _STATUS_CAPACITY_OVERFLOW: (
         CapacityOverflowError, "capacity_overflow", "capacity exceeds two int64 (128-bit) limit",
+    ),
+    _STATUS_CRYPTOGRAPHIC_SEED_REQUIRED: (
+        CryptographicSeedRequiredError, "cryptographic_seed_required",
+        "cryptographic mode requires a high-entropy structured seed",
+    ),
+    _STATUS_CRYPTOGRAPHIC_DOMAIN: (
+        CryptographicDomainError, "cryptographic_domain",
+        "cryptographic mode domain is too small",
+    ),
+    _STATUS_UNSUPPORTED_CRYPTOGRAPHIC_SUITE: (
+        UnsupportedCryptographicSuiteError, "unsupported_cryptographic_suite",
+        "unsupported cryptographic suite",
     ),
 }
 
@@ -1109,10 +1145,13 @@ def _settings_json(
     forbidden_patterns: list[str] | tuple[str, ...] | None,
     check_checksum_boundary: bool,
     candidate_correction: bool,
+    cryptographic: bool = False,
 ) -> bytes:
     settings: dict[str, Any] = {}
     if enhanced:
         settings["enhanced"] = True
+    if cryptographic:
+        settings["cryptographic"] = True
     if checksum:
         entry: dict[str, Any] = {"enabled": True}
         if checksum_version is not None:
@@ -1194,6 +1233,7 @@ class FeatureGenerator:
         max_occurrences: int | None = None,
         forbidden_patterns: list[str] | tuple[str, ...] | None = None,
         check_checksum_boundary: bool = False,
+        cryptographic: bool = False,
     ) -> None:
         seed_bytes = _encode_c_string(seed, "seed")
         if validate_seed(seed) is False:
@@ -1208,6 +1248,7 @@ class FeatureGenerator:
             forbidden_patterns,
             check_checksum_boundary,
             False,
+            cryptographic,
         )
         # Validate configuration by deriving the feature alphabet (capacity may
         # exceed int64 for Enhanced's 16-character segment).
@@ -1342,6 +1383,7 @@ def capacity_for_options(
     max_occurrences: int | None = None,
     forbidden_patterns: list[str] | tuple[str, ...] | None = None,
     check_checksum_boundary: bool = False,
+    cryptographic: bool = False,
 ) -> int:
     settings = _settings_json(
         enhanced,
@@ -1353,6 +1395,7 @@ def capacity_for_options(
         forbidden_patterns,
         check_checksum_boundary,
         False,
+        cryptographic,
     )
     high = ctypes.c_longlong()
     low = ctypes.c_longlong()
@@ -1402,6 +1445,7 @@ def validate_code(code: str, **kwargs: Any) -> FeatureValidation:
         kwargs.pop("forbidden_patterns", None),
         kwargs.pop("check_checksum_boundary", False),
         False,
+        kwargs.pop("cryptographic", False),
     )
     if kwargs:
         raise TypeError(f"unexpected options: {', '.join(kwargs)}")
@@ -1456,6 +1500,7 @@ def validate_checksum(code: str, **kwargs: Any) -> bool:
         kwargs.pop("forbidden_patterns", None),
         kwargs.pop("check_checksum_boundary", False),
         False,
+        kwargs.pop("cryptographic", False),
     )
     if kwargs:
         raise TypeError(f"unexpected options: {', '.join(kwargs)}")
@@ -1570,6 +1615,7 @@ def structure_seed(
     max_occurrences: int | None = None,
     forbidden_patterns: list[str] | tuple[str, ...] | None = None,
     check_checksum_boundary: bool = False,
+    cryptographic: bool = False,
 ) -> str:
     """Wrap user-supplied random material into a Structured Seed string."""
     settings = _settings_json(
@@ -1582,6 +1628,7 @@ def structure_seed(
         forbidden_patterns,
         check_checksum_boundary,
         False,
+        cryptographic,
     )
     buffer = ctypes.create_string_buffer(_FEATURE_BUFFER_SIZE)
     status = _lib.handyid_seed_structure(
@@ -1610,6 +1657,7 @@ def generate_seed(
     max_occurrences: int | None = None,
     forbidden_patterns: list[str] | tuple[str, ...] | None = None,
     check_checksum_boundary: bool = False,
+    cryptographic: bool = False,
 ) -> str:
     """Generate a Structured Seed with CSPRNG random material."""
     settings = _settings_json(
@@ -1622,6 +1670,7 @@ def generate_seed(
         forbidden_patterns,
         check_checksum_boundary,
         False,
+        cryptographic,
     )
     buffer = ctypes.create_string_buffer(_FEATURE_BUFFER_SIZE)
     status = _lib.handyid_seed_generate(
@@ -1653,6 +1702,7 @@ def migrate_legacy_seed(
         kwargs.pop("forbidden_patterns", None),
         kwargs.pop("check_checksum_boundary", False),
         False,
+        kwargs.pop("cryptographic", False),
     )
     if kwargs:
         raise TypeError(f"unexpected options: {', '.join(kwargs)}")

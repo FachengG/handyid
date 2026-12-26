@@ -15,6 +15,20 @@ Enhanced 只有一个明确的开关，在 V1 上即可轻松开启：
 
 Seed 选择：需要不可预测性时，请使用高熵且保密的 Master Seed；如果没有保密需求，使用常用、好记的历史 Seed 也完全可以。无论哪种情况，编码都是确定性的。
 
+## 可选 Cryptographic 模式（`cryptographic=true`）
+
+Cryptographic 模式保留现有外部形式、alphabet、长度段、checksum、readability、Structured Seed 与签名行为，只替换槽位到合法 ID 的置换：
+
+- 编码：`slot - 1` 作为 0-based 合法 ID 排名，`Rank_C` / `Unrank_C` 覆盖完整合法 ID 集合（含 checksum 与 readability 边界约束），用 NIST SP 800-38G FF1（AES-256，10 轮，radix=2，长度 `n = ceil(log2(N))`）在 `[0, 2^n-1]` 上做密钥化置换，再用 Cycle Walking 限制到 `[0, N-1]`。
+- 解码：校验 length/alphabet/checksum/readability → `Rank_C` → FF1 逆置换的 Cycle Walking → 恢复 `slot = rank + 1`。
+- 密钥：Structured Seed 的 128-bit Master Seed 经 HKDF-SHA-256 派生 32 字节 AES-256 key；salt=`handyid-cryptographic-prp-v1`，info=`handyid-v1-ff1-cyclewalk-v1` + `0x00` + canonical Structured Seed config 的 SHA-256；固定 tweak=`handyid-v1-cryptographic-prp:ff1-cyclewalk-v1`。不复用编码 seed 或 Ed25519 私钥。
+- 要求：必须使用高熵 Structured Seed（`GenerateStructuredSeed` / `StructureSeed` 提供 128-bit Master Seed）；普通 legacy seed、`MigrateLegacySeed` 迁移 seed 显式返回 `cryptographic_seed_required`。
+- 最小域：按 NIST SP 800-38G Rev.1 2pd（public draft）要求 `2^n >= 1,000,000`，否则显式返回 `cryptographic_domain`。默认 Basic 4–12 的 `N = 4,311,578,947,360,000`，`n = 52`；Enhanced 4–16 的 `n = 64`；仅 4 字符的 160,000 域会被拒绝。不满足时不静默回退到原置换。
+- 容量不变：Cryptographic 只改变置换，不改变 `TotalSlots` / `CapacityForOptions*`；但输出长度不再是短 ID 优先：槽位在整个合法 ID 排名域上置换，因此 ID 可能使用任意允许长度，且以配置的最大长度为主（默认 4–12 时约 95% 的排名位于 12 字符段）；可与 checksum、readability、Enhanced、candidate correction、Ed25519 独立组合。Structured Seed 的 `features.cryptographic` 为 `{"enabled":true,"suite":"ff1-cyclewalk-v1"}`，关闭时字段完全省略以保持旧 seed canonical bytes 不变；未知 suite 返回 `unsupported_cryptographic_suite`。
+- API：Go `Options{Cryptographic:true}` / `handyid.CryptographicOptions()`、`Format.Cryptographic*`；JSON settings `{"cryptographic":true}`；CLI `-cryptographic`；Python `cryptographic=True`；JS `{ cryptographic: true }`；C/C++/Java/C# settings JSON / `CRYPTOGRAPHIC_SETTINGS` / `CryptographicSettings`。Profile JSON 增加可选 `"cryptographic": true`（此时 `seed` 必须是 Structured Seed 字符串）。
+- 示例：Go 先用 `handyid.GenerateStructuredSeed(handyid.Options{Cryptographic:true})`（或 `StructureSeed`）生成 Structured Seed，再用 `NewWithOptions(structuredString, handyid.Options{})` 或 `structured.Generator()`；CLI `handyid seed generate -cryptographic`，随后 `handyid encode -structured-seed <seed> -slot 42`。
+- 安全边界与令牌用途：FF1 是标准密码学 primitive，Cycle Walking/Rank/Unrank 组合与完整 HandyID 构造不是 NIST 认证。使用高熵 Structured Seed 且域足够大时，ID 是密钥化伪随机标识符，可在应用自行实现授权、过期/撤销、重放防护、传输安全与密钥轮换的前提下用作令牌类不透明标识符。PRP 不扩大 ID 域（短 ID 仍弱或可枚举）、不保护已观察映射、不阻止选定槽位查询、是确定性的（没有每令牌随机性），Seed/密钥泄露则全部映射暴露；ID 仍需独立授权，不能替代密码哈希、MAC、签名或凭据存储。既有 golden vectors 不变。
+
 ## 用户配置
 
 | 配置 | 启用方式 | 默认总长度 | Checksum | 相邻字符限制 |
@@ -101,11 +115,11 @@ JSON 结构（`schema_version` 可省略，当前为 1；未知字段向后兼�
 
 1. **Random Part**：恰好 128-bit（16 字节）Master Seed，规范表示为 32 位小写 hex。`GenerateStructuredSeed` 使用操作系统 CSPRNG（16 随机字节）；用户也可提供 16 原始字节或 32 位小写 hex 进行结构化。导出/导入完整保留 16 字节；Master Seed 绝不出现在日志、错误信息或 Inspect 输出中。
 2. **Special Identifier**：`HIDSEED1`（结构 + 配置序列化版本 1；未来 `HIDSEEDn` 显式返回 `unsupported_seed_version`）。第二字段不带 `HIDSEED` 标识的 Seed 继续按历史 legacy Seed 处理。
-3. **Configuration**：规范单行 JSON 的 base64url（无 padding）编码。字段顺序：`format_version`(1)、`profile`(`basic|enhanced|custom`)、`algorithm`(`handyid-v1`)、`alphabet`、`min_length`、`max_length`、`features`(`checksum`/`readability`/`candidate_correction`)、可选 `legacy_seed_material`（仅显式 legacy 迁移时，base64url，对外视图脱敏）。未知 JSON 字段显式拒绝（`unsupported_seed_config_field`）；非规范序列化拒绝；未知算法 `unsupported_encoding_algorithm`。Basic 要求所有可选功能关闭；Enhanced 必须 checksum + 全 ID 禁止相邻相同。
+3. **Configuration**：规范单行 JSON 的 base64url（无 padding）编码。字段顺序：`format_version`(1)、`profile`(`basic|enhanced|custom`)、`algorithm`(`handyid-v1`)、`alphabet`、`min_length`、`max_length`、`features`(`checksum`/`readability`/`candidate_correction`，以及关闭时省略的可选 `cryptographic`)、可选 `legacy_seed_material`（仅显式 legacy 迁移时，base64url，对外视图脱敏）。未知 JSON 字段显式拒绝（`unsupported_seed_config_field`）；非规范序列化拒绝；未知算法 `unsupported_encoding_algorithm`。Basic 要求所有可选功能关闭；Enhanced 必须 checksum + 全 ID 禁止相邻相同；Cryptographic 要求 `features.cryptographic={"enabled":true,"suite":"ff1-cyclewalk-v1"}` 且非迁移的 128-bit Master Seed。
 4. **SHA-256 Integrity Hash**：完整 64 位小写 hex，覆盖 payload `master_seed_hex32.HIDSEED1.config_b64url` 原始 ASCII 字节，用于检测意外修改。未加钥的 SHA-256 不是认证，无法单独阻止攻击者重新计算。
 5. **可选 Ed25519 Signature Block**：未签名时完全不出现（无占位字段）。
 
-密钥派生：新建 Structured Seed 使用 HKDF-SHA-256（IKM=16 字节 Master Seed，salt=`handyid-structured-seed-v1`，info=`handyid-v1-encoding-seed`，输出 32 字节的 hex）作为 V1 有效编码 seed。显式 legacy 迁移把原 legacy seed 字节保存在配置中，从而逐字节复现原 V1 输出。
+密钥派生：新建 Structured Seed 使用 HKDF-SHA-256（IKM=16 字节 Master Seed，salt=`handyid-structured-seed-v1`，info=`handyid-v1-encoding-seed`，输出 32 字节的 hex）作为有效编码 seed。显式 legacy 迁移把原 legacy seed 字节保存在配置中，从而逐字节复现原有输出。
 
 操作：
 - Go：`StructureSeed`、`StructureSeedFromMasterSeed`、`GenerateStructuredSeed`、`MigrateLegacySeed`、`ParseStructuredSeed`、`ParseSeed`、`IsStructuredSeed`、`StructuredSeed.Generator/Verify/InspectJSON/Configuration/MasterSeed/SeedValue`。
@@ -136,7 +150,7 @@ JSON 结构（`schema_version` 可省略，当前为 1；未知字段向后兼�
 ## CLI 摘要
 
 - 原命令不变：`encode`、`decode`、`validate`、`alphabet`、`normalize`、`version`。
-- Feature 参数：`-checksum`、`-checksum-version`、`-enhanced`、`-readability`、`-max-consecutive-same`、`-max-occurrences`、`-forbidden-pattern`、`-check-checksum-boundary`、`-structured-seed`、`-profile-file`、`-key-id`、`-signature-public-key`、`-allow-unverified-signature`。
+- Feature 参数：`-checksum`、`-checksum-version`、`-enhanced`、`-cryptographic`、`-readability`、`-max-consecutive-same`、`-max-occurrences`、`-forbidden-pattern`、`-check-checksum-boundary`、`-structured-seed`、`-profile-file`、`-key-id`、`-signature-public-key`、`-allow-unverified-signature`。
 - `suggest-corrections -code CODE [...] [-expected-length N] [-include-non-adjacent]`。
 - `seed generate|migrate|inspect|keygen|sign|verify|remove-signature`。
 - 启用 checksum 时 `-min-length`/`-max-length` 是包含校验位在内的**最终总长度**。

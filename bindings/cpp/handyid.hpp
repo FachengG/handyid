@@ -171,6 +171,14 @@ inline void checkStatus(int status,
             throw Error(status, "unsupported_signature_version", "handyid: unsupported signature version");
         case HANDYID_ERR_MALFORMED_SIGNATURE_BLOCK:
             throw Error(status, "malformed_signature_block", "handyid: malformed signature block");
+        case HANDYID_ERR_CAPACITY_OVERFLOW:
+            throw Error(status, "capacity_overflow", "handyid: capacity exceeds two int64 (128-bit) limit");
+        case HANDYID_ERR_CRYPTOGRAPHIC_SEED_REQUIRED:
+            throw Error(status, "cryptographic_seed_required", "handyid: cryptographic mode requires a high-entropy structured seed");
+        case HANDYID_ERR_CRYPTOGRAPHIC_DOMAIN:
+            throw Error(status, "cryptographic_domain", "handyid: cryptographic mode domain is too small");
+        case HANDYID_ERR_UNSUPPORTED_CRYPTOGRAPHIC_SUITE:
+            throw Error(status, "unsupported_cryptographic_suite", "handyid: unsupported cryptographic suite");
         default:
             throw Error(status, "internal", "handyid: internal error");
     }

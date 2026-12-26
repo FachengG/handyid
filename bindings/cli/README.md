@@ -120,7 +120,7 @@ handyid normalize -code ' 57DF '
 # {"code":"57DF","ok":true}
 
 handyid version
-# {"build_version":"v1.0.6","format_version":1,"go_version":"go1.27.x","name":"handyid"}
+# {"build_version":"v1.0.7","format_version":1,"go_version":"go1.27.x","name":"handyid"}
 ```
 
 Custom alphabet and length bounds work the same way as the Go API:
@@ -178,6 +178,7 @@ stored IDs.
 ### Optional features (off by default)
 
 Enhanced mode: `handyid encode -seed SEED -slot 1 -enhanced`.
+Cryptographic mode requires a high-entropy Structured Seed: `handyid seed generate -cryptographic`, then `handyid encode -structured-seed <seed> -slot 1`; it uses FF1/AES-256 + Cycle Walking over the exact legal-ID rank domain and leaves capacity unchanged; with that seed, slot 1 encodes to `PTPHtneHR3j3`. With a high-entropy Structured Seed and a sufficiently large domain, Cryptographic mode IDs can be used as opaque token-style identifiers when the application also implements authorization, expiry/revocation, and key rotation.
 
 ### Feature examples
 
@@ -198,7 +199,7 @@ handyid seed verify -seed "$SIGNED" -public-key "$PUBLIC"
 
 Complete API documentation (GitHub): https://github.com/FachengG/handyid/blob/main/bindings/cli/README.md
 
-Optional flags (disabled by default): `-checksum`, `-checksum-version`, `-enhanced`, `-readability`, `-max-consecutive-same`, `-max-occurrences`, `-forbidden-pattern`, `-check-checksum-boundary`, `-structured-seed`, `-profile-file`, `-key-id`, `-signature-public-key`, `-allow-unverified-signature`.
+Optional flags (disabled by default): `-checksum`, `-checksum-version`, `-enhanced`, `-cryptographic`, `-readability`, `-max-consecutive-same`, `-max-occurrences`, `-forbidden-pattern`, `-check-checksum-boundary`, `-structured-seed`, `-profile-file`, `-key-id`, `-signature-public-key`, `-allow-unverified-signature`.
 
 New commands: `suggest-corrections`, `seed generate|migrate|inspect|keygen|sign|verify|remove-signature`. `-min-length`/`-max-length` are total ID lengths including checksum when checksum is enabled. See [Optional Features](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.md) for JSON configs, Structured Seed layout, signature states, and capacity limits.
 

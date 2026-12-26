@@ -19,8 +19,7 @@ The core is written in Go and compiled to WebAssembly, so this package gives you
 same fast, collision-free implementation as the Go library, with **no Go toolchain
 required**, **no runtime dependencies**, and **TypeScript types included**.
 
-- **Fast Go-compiled core** — a deterministic 4-round Feistel permutation over a
-  look-alike-free alphabet; no hashing, salt, collision retry, or runtime randomness.
+- **Fast Go-compiled core** — default features use a deterministic 4-round Feistel permutation over a look-alike-free alphabet; `cryptographic: true` switches to FF1/AES-256 + Cycle Walking. No hashing, salt, collision retry, or runtime randomness.
 - **Exact reversal** — `decode` recovers the original 1-based slot without a database.
 - **Human-error-safe defaults** — default alphabet `3457DFHJPRTaefhjnrty` excludes
   confusing glyphs and case pairs (`0/O/o`, `1/I/i/L/l`, `2/Z/z`, `6/G/b`, `8/B`, `9/g`,
@@ -28,6 +27,11 @@ required**, **no runtime dependencies**, and **TypeScript types included**.
 - **Customizable** — pass your own alphabet and length bounds (`1..32`, int64-safe).
 - **Cross-language compatible** — verified against the same frozen golden vectors as
   Go, Python, Java, C#, C/C++, CLI, and WASI.
+- **Optional Cryptographic mode** — with `cryptographic: true` and a high-entropy
+  Structured Seed, IDs use a keyed NIST SP 800-38G FF1 (AES-256) + Cycle Walking
+  permutation and can serve as opaque token-style identifiers when the domain is large
+  enough and the application implements authorization, expiry/revocation, and key
+  rotation.
 - **Safe for manual entry** — invalid codes throw an error naming the allowed alphabet
   and length range so users can spot a misread character.
 
@@ -95,7 +99,7 @@ try {
 The identifier arithmetic is **not** implemented in JavaScript. The core is written in
 Go and compiled to WebAssembly (`handyid-js.wasm`), bundled in this package:
 
-- the Feistel permutation, SHA-256-derived alphabet shuffle, validation and inverse run
+- the default Feistel permutation (or cryptographic FF1/AES-256 permutation), SHA-256-derived alphabet shuffle, validation and inverse run
   as compiled WebAssembly code — far faster than pure-JS string/loop implementations and
   free of JS engine JIT warm-up surprises;
 - the same Go implementation and golden vectors are shared with the Go, Python, Java,
@@ -162,6 +166,8 @@ The core format is deterministic format v1 identifiers; the optional features be
 
 Enhanced mode: `handyid.encodeWithFeatures(seed, slot, undefined, { enhanced: true })`.
 
+Cryptographic mode: `handyid.structureSeed(masterHex, undefined, { cryptographic: true })`, then `handyid.seedEncode(structuredSeed, slot)` / `seedDecode`; legacy seeds fail with `cryptographic_seed_required`. Slots are permuted across the full legal-ID rank domain, so outputs are predominantly at the configured maximum length (default 4–12: about 95% are 12 characters).
+
 ### Feature examples
 
 ```js
@@ -169,12 +175,19 @@ import { loadHandyID } from "handyid";
 
 const handyid = await loadHandyID();
 const seed = "use-a-high-entropy-seed";
-const code = handyid.encodeWithFeatures(seed, 1n, undefined, { enhanced: true });
+const code = handyid.encodeWithFeatures(seed, 1n, undefined, { enhanced: true }); // "JD4H"
 if (handyid.decodeWithFeatures(seed, code, undefined, { enhanced: true }) !== 1n) {
   throw new Error("round-trip failed");
 }
 if (handyid.suggestCorrections(code, undefined, { enhanced: true }).status !== "VALID") {
   throw new Error("expected valid code");
+}
+const cryptoSeed = handyid.structureSeed(
+  "000102030405060708090a0b0c0d0e0f", undefined, { cryptographic: true },
+);
+const cryptoCode = handyid.seedEncode(cryptoSeed, 1n); // "PTPHtneHR3j3"
+if (handyid.seedDecode(cryptoSeed, cryptoCode) !== 1n) {
+  throw new Error("cryptographic round-trip failed");
 }
 const keys = handyid.seedKeygen();
 const structured = handyid.structureSeed("0123456789abcdef", undefined, { enhanced: true });
@@ -193,7 +206,7 @@ The following optional features are disabled by default:
 
 - `encodeWithFeatures(seed, slot, alphabet, options)`, `decodeWithFeatures(seed, code, alphabet, options)`, `alphabetWithFeatures(...)`, `capacityForOptions(alphabet, options)` (returns `BigInt`; >int64 capacity uses two-int64 assembly)
 - `validateCode`, `validCode`, `validateChecksum`, `suggestCorrections(input, alphabet, options)` (explicit, returns all candidates)
-- `options`: `{ enhanced, checksum, checksumVersion, readability, maxConsecutiveSame, maxOccurrences, forbiddenPatterns, checkChecksumBoundary, expectedLength, includeNonAdjacent }`
+- `options`: `{ enhanced, cryptographic, checksum, checksumVersion, readability, maxConsecutiveSame, maxOccurrences, forbiddenPatterns, checkChecksumBoundary, expectedLength, includeNonAdjacent }`
 - Profiles: `profileActiveKeyID(path)`, `profileEncode(path, keyID, slot)`, `profileDecode(path, keyID, formatVersion, code)`
 - Structured Seeds: `structureSeed(master, alphabet, options)`, `generateSeed(alphabet, options)`, `migrateLegacySeed(legacy, alphabet, options)`, `inspectSeed(value)`, `seedEncode`, `seedDecode`, `seedValidate`
 - Optional Ed25519: `seedKeygen()`, `seedSign(seed, privateKey, keyID)`, `seedVerify(seed, publicKey)` returning explicit states, `seedRemoveSignature(seed)`
@@ -414,7 +427,8 @@ try {
 ```
 
 Error codes: `invalid_seed`, `invalid_alphabet`, `invalid_length`, `exhausted`,
-`invalid_code`, `invalid_slot`, `internal`, `runtime_error`.
+`invalid_code`, `invalid_slot`, `cryptographic_seed_required`, `cryptographic_domain`,
+`unsupported_cryptographic_suite`, `capacity_overflow`, `internal`, `runtime_error`.
 
 ## Package contents
 

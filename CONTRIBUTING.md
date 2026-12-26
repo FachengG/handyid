@@ -167,8 +167,9 @@ These rules protect persisted identifiers and cross-language compatibility.
 - Keep `DecodeSlot` and capacity validation overflow-safe for all admitted bases; test
   base 37 acceptance and base 38 rejection.
 - Document the known tradeoffs honestly in `DESIGN.md` when behavior is intentionally
-  limited (wrong seed not detected in Basic/default v1, checksum optional and not
-  authentication, modulo bias, not a security primitive).
+  limited (wrong seed not detected, checksum optional and not authentication, modulo
+  bias, security properties that depend on `cryptographic=true`, cryptographic mode
+  performance/domain limits and review status).
 - Maintain immutable, concurrency-safe objects and bounded work per call.
 
 ## Documentation parity
@@ -176,10 +177,10 @@ These rules protect persisted identifiers and cross-language compatibility.
 When behavior, constants, examples, error messages, or APIs change, update all relevant
 documentation in the same pull request:
 
-- `README.md`
-- `DESIGN.md`
-- `bindings/README.md`
-- `bindings/js/README.md`
+- `README.md` and `README.zh-CN.md` (GitHub/Go package entry points)
+- `DESIGN.md` and `SECURITY.md`
+- `docs/FEATURES.md`, `docs/FEATURES.zh-CN.md`, and `docs/GO-API.md`
+- `bindings/README.md` / `bindings/README.zh-CN.md` and language package READMEs (including npm `bindings/js/README*.md` and PyPI `bindings/python/README*.md`)
 - `CHANGELOG.md` (for user-visible changes)
 
 Rules for docs:
@@ -190,8 +191,10 @@ Rules for docs:
 - Do not include production or project-specific seeds, private names, or stale
   format facts (for example an older alphabet or hand-written capacity totals).
 - Keep the human-transcription-error motivation prominent: identifiers are designed for
-  people to read, write, copy, dictate, and re-enter; "random-looking" is an incidental
-  side effect, not a security claim.
+  people to read, write, copy, dictate, and re-enter. Without `cryptographic=true`,
+  "random-looking" is an incidental side effect and not a security claim; with
+  `cryptographic=true`, keyed unpredictability is a real feature within the documented
+  domain/query bounds and is not a substitute for authorization or credential storage.
 - Document the three validation layers (format validity, seed-bound decoding, domain
   validity) and the wrong-seed warning wherever callers might mix seeds.
 - Keep the README and DESIGN consistent with `handyid.go`; the code is the source of

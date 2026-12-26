@@ -16,8 +16,7 @@ npm install handyid
 核心由 Go 编写并编译为 WebAssembly，因此本包提供与 Go 库相同的快速、无冲突实现，
 **无需 Go 工具链**、**无运行时依赖**，并**附带 TypeScript 类型**。
 
-- **快速的 Go 编译核心**——在无易混淆字形字母表上的确定性四轮 Feistel 置换；无哈希、
-  无盐值、无冲突重试、无运行时随机数。
+- **快速的 Go 编译核心**——默认功能使用无易混淆字形字母表上的确定性四轮 Feistel 置换；`cryptographic: true` 时切换为 FF1/AES-256 + Cycle Walking。无哈希、无盐值、无冲突重试、无运行时随机数。
 - **精确还原**——`decode` 无需数据库即可还原原始从 1 开始的槽位。
 - **人工错误安全的默认值**——默认字母表 `3457DFHJPRTaefhjnrty` 排除容易混淆的字形
   和大小写字母对（`0/O/o`、`1/I/i/L/l`、`2/Z/z`、`6/G/b`、`8/B`、`9/g`、`S/s`、
@@ -25,6 +24,9 @@ npm install handyid
 - **可定制**——可传入自己的字母表和长度范围（`1..32`，int64 安全）。
 - **跨语言兼容**——与 Go、Python、Java、C#、C/C++、CLI 和 WASI 使用相同的冻结黄金
   测试向量验证。
+- **可选 Cryptographic 模式**——启用 `cryptographic: true` 并提供高熵 Structured Seed 时，
+  ID 使用密钥化 NIST SP 800-38G FF1（AES-256）+ Cycle Walking 置换；在域足够大且应用
+  自行实现授权、过期/撤销与密钥轮换的前提下，可用作令牌类不透明标识符。
 - **手工录入安全**——非法编码会抛出错误，列明允许的字母表和长度范围，帮助用户发现看错
   的字符。
 
@@ -88,7 +90,7 @@ try {
 标识符运算**不是**用 JavaScript 实现的。核心由 Go 编写并编译为 WebAssembly
 （`handyid-js.wasm`），随本包一起分发：
 
-- Feistel 置换、SHA-256 推导的字母表洗牌、校验和逆运算都以编译后的 WebAssembly 代码
+- 默认 Feistel 置换（或 Cryptographic 模式的 FF1/AES-256 置换）、SHA-256 推导的字母表洗牌、校验和逆运算都以编译后的 WebAssembly 代码
   运行——远快于纯 JS 的字符串/循环实现，也不会受 JS 引擎 JIT 预热波动的影响；
 - 相同的 Go 实现和黄金测试向量与 Go、Python、Java、C#、C/C++、CLI 和 WASI 版本共享，
   因此行为和性能保持一致；
@@ -154,6 +156,8 @@ const handyid = await loadHandyID({
 
 Enhanced 模式：`handyid.encodeWithFeatures(seed, slot, undefined, { enhanced: true })`。
 
+Cryptographic 模式：`handyid.structureSeed(masterHex, undefined, { cryptographic: true })`，再用 `handyid.seedEncode(structuredSeed, slot)` / `seedDecode`；legacy seed 会返回 `cryptographic_seed_required`。槽位在整个合法 ID 排名域上置换，因此输出以配置的最大长度为主（默认 4–12 时约 95% 为 12 字符）。
+
 ### 功能示例
 
 ```js
@@ -161,12 +165,19 @@ import { loadHandyID } from "handyid";
 
 const handyid = await loadHandyID();
 const seed = "use-a-high-entropy-seed";
-const code = handyid.encodeWithFeatures(seed, 1n, undefined, { enhanced: true });
+const code = handyid.encodeWithFeatures(seed, 1n, undefined, { enhanced: true }); // "JD4H"
 if (handyid.decodeWithFeatures(seed, code, undefined, { enhanced: true }) !== 1n) {
   throw new Error("round-trip failed");
 }
 if (handyid.suggestCorrections(code, undefined, { enhanced: true }).status !== "VALID") {
   throw new Error("expected valid code");
+}
+const cryptoSeed = handyid.structureSeed(
+  "000102030405060708090a0b0c0d0e0f", undefined, { cryptographic: true },
+);
+const cryptoCode = handyid.seedEncode(cryptoSeed, 1n); // "PTPHtneHR3j3"
+if (handyid.seedDecode(cryptoSeed, cryptoCode) !== 1n) {
+  throw new Error("cryptographic round-trip failed");
 }
 const keys = handyid.seedKeygen();
 const structured = handyid.structureSeed("0123456789abcdef", undefined, { enhanced: true });
@@ -185,7 +196,7 @@ if (handyid.seedDecode(signed, handyid.seedEncode(signed, 42n)) !== 42n) {
 
 - `encodeWithFeatures`、`decodeWithFeatures`、`alphabetWithFeatures`、`capacityForOptions`（返回 `BigInt`；超过 int64 的容量按两个 int64 拼装）
 - `validateCode`、`validCode`、`validateChecksum`、`suggestCorrections`（显式调用，不修改输入）
-- 选项：`enhanced`、`checksum`、`checksumVersion`、`readability`、`maxConsecutiveSame`、`maxOccurrences`、`forbiddenPatterns`、`checkChecksumBoundary`
+- 选项：`enhanced`、`cryptographic`、`checksum`、`checksumVersion`、`readability`、`maxConsecutiveSame`、`maxOccurrences`、`forbiddenPatterns`、`checkChecksumBoundary`
 - Profile：`profileActiveKeyID`、`profileEncode`、`profileDecode`
 - Structured Seed：`structureSeed`、`generateSeed`、`migrateLegacySeed`、`inspectSeed`、`seedEncode`、`seedDecode`、`seedValidate`
 - 可选 Ed25519：`seedKeygen`、`seedSign`、`seedVerify`（返回明确状态）、`seedRemoveSignature`
@@ -399,7 +410,8 @@ try {
 ```
 
 错误码：`invalid_seed`、`invalid_alphabet`、`invalid_length`、`exhausted`、
-`invalid_code`、`invalid_slot`、`internal`、`runtime_error`。
+`invalid_code`、`invalid_slot`、`cryptographic_seed_required`、`cryptographic_domain`、
+`unsupported_cryptographic_suite`、`capacity_overflow`、`internal`、`runtime_error`。
 
 ## 包内容
 

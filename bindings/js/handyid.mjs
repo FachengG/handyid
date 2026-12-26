@@ -159,6 +159,9 @@ function featureSettings(options) {
   if (options.enhanced) {
     settings.enhanced = true;
   }
+  if (options.cryptographic) {
+    settings.cryptographic = true;
+  }
   if (options.checksum) {
     const checksum = { enabled: true };
     if (options.checksumVersion != null) {

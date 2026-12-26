@@ -8,8 +8,7 @@
 服装标签、户外配送与巡检单、维护记录）。编码默认从 4 个字符开始，避开易混淆字形，
 无需数据库即可映射回槽位。
 
-C 共享库内嵌 **Go 编译的原生核心**：Feistel 置换、SHA-256 字母表洗牌、校验和逆运算
-都以编译后的机器码运行。使用方不需要 Go 工具链或运行时——只需要一个小的自包含共享库
+C 共享库内嵌 **Go 编译的原生核心**：默认 Feistel 置换（或 Cryptographic 模式的 FF1/AES-256 + Cycle Walking）、SHA-256 字母表洗牌、校验和逆运算都以编译后的机器码运行。使用方不需要 Go 工具链或运行时——只需要一个小的自包含共享库
 和一个纯 C 头文件。
 
 > **专为有人参与的工作流而设计：** 现场贴标的物联网设备、外卖和餐饮配送订单小票、
@@ -157,7 +156,7 @@ if (handyid_seed_structure("0123456789abcdef", NULL, 0, 0, "{\"enhanced\":true}"
 
 C ABI 以下可选功能默认关闭： `handyid_capacity_for_options`、`handyid_capacity_for_options_128`（超过 int64 时用 high/low 两个 int64 拼装）、`handyid_shuffled_alphabet_with_features`、`handyid_encode_with_features`、`handyid_decode_with_features`、`handyid_validate_code_with_features`、`handyid_validate_checksum`、`handyid_suggest_corrections_json`、Profile 函数、Structured Seed 函数以及可选 Ed25519 函数（keygen/sign/verify_json/remove_signature）。
 
-功能配置通过 JSON 传入，如 `{"enhanced":true}` 或 `{"checksum":{"enabled":true,"version":1}}`；空/NULL 表示全部关闭，行为与原 V1 完全一致。详见 [handyid.h](handyid.h) 与 [可选功能文档](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.zh-CN.md)。
+功能配置通过 JSON 传入，如 `{"enhanced":true}`、`{"cryptographic":true}`（要求带 128-bit Master Seed 的 Structured Seed；使用 Master Seed `"000102030405060708090a0b0c0d0e0f"` 时槽位 1 编码为 `"PTPHtneHR3j3"`）或 `{"checksum":{"enabled":true,"version":1}}`；空/NULL 表示全部关闭，行为与原 V1 完全一致。详见 [handyid.h](handyid.h) 与 [可选功能文档](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.zh-CN.md)。 使用高熵 Structured Seed 且域足够大时，Cryptographic 模式 ID 可在应用自行实现授权、过期/撤销与密钥轮换的前提下用作令牌类不透明标识符。
 
 
 ## API 概览

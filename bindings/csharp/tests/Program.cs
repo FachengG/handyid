@@ -317,6 +317,19 @@ for (int i = 0; i + 1 < enhancedCode.Length; i++)
     Check(enhancedCode[i] != enhancedCode[i + 1], "enhanced adjacent characters");
 }
 Check(Generator.DecodeWithFeatures("enhanced-legacy", enhancedCode, null, 0, 0, Generator.EnhancedSettings) == 42, "enhanced decode");
+string cryptoSeed = Generator.StructureSeed("000102030405060708090a0b0c0d0e0f", null, 0, 0, Generator.CryptographicSettings);
+Check(Generator.SeedEncode(cryptoSeed, 42) == "5aar3JeTT4TD", "crypto golden vector");
+Check(Generator.SeedDecode(cryptoSeed, "5aar3JeTT4TD") == 42, "crypto decode");
+Check(Generator.InspectSeedJson(cryptoSeed).Contains("ff1-cyclewalk-v1"), "crypto inspect");
+try
+{
+    Generator.EncodeWithFeatures("legacy-seed", 1, null, 0, 0, Generator.CryptographicSettings);
+    throw new Exception("legacy seed must not enable cryptographic mode");
+}
+catch (HandyIdException error)
+{
+    Check(error.ErrorCode == "cryptographic_seed_required", "crypto legacy error");
+}
 string structured = Generator.StructureSeed("0123456789abcdef", null, 0, 0, Generator.EnhancedSettings);
 Check(structured.Split('.').Length == 4, "structured fields");
 string seededCode = Generator.SeedEncode(structured, 42);
