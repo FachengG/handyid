@@ -1,6 +1,6 @@
 [English](README.md) | 简体中文
 
-# handyid for WASI（`wasip1/wasm`）
+# handyID for WASI（`wasip1/wasm`）
 
 **简短、无歧义、便于人工识别的 ID，让人们阅读、书写、复制和重新录入时更少出错——
 以可移植的 WebAssembly 模块形式提供。**
@@ -138,7 +138,7 @@ wasmtime handyid-wasi.wasm decode -seed 42 -code 4R -min-length 2 -max-length 4
 # {"code":"4R","ok":true,"slot":1,"slot_text":"1"}
 
 wasmtime handyid-wasi.wasm version
-# {"build_version":"v1.0.4","format_version":1,"go_version":"go1.27.x","name":"handyid"}
+# {"build_version":"v1.0.5","format_version":1,"go_version":"go1.27.x","name":"handyid"}
 ```
 
 ### 错误与退出码
@@ -176,3 +176,7 @@ wasmtime handyid-wasi.wasm version
 ## 许可证
 
 MIT 许可证。版权所有 (c) 2026 Facheng Guo。
+
+## 可选功能与 Structured Seed（1.0.5，默认全部关闭）
+
+WASI CLI 由同一份 `cmd/handyid` 源码构建，新增与 CLI 指南及 [可选功能文档](../../docs/FEATURES.zh-CN.md) 中相同的 feature 参数和 `seed` / `suggest-corrections` 子命令。所有新 features 默认关闭；未开启时行为不变。

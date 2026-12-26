@@ -22,22 +22,22 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: stable
           cache: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "22"
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "8.0.x"
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - name: Run golangci-lint
@@ -77,7 +77,7 @@ jobs:
           ./scripts/build-python-wheel.sh
           GOOS=linux GOARCH=arm64 LIB_PATH=dist/c/linux-arm64/libhandyid.so PYTHON_PLATFORM_TAG=manylinux_2_39_aarch64 \
             ./scripts/build-python-wheel.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-linux
           path: dist/
@@ -86,12 +86,12 @@ jobs:
   macos:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: stable
           cache: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - name: Build distributions
@@ -107,7 +107,7 @@ jobs:
             GOOS=darwin GOARCH=amd64 LIB_PATH=dist/c/darwin-amd64/libhandyid.dylib PYTHON_PLATFORM_TAG=macosx_10_15_x86_64 \
               ./scripts/build-python-wheel.sh
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-macos
           path: |
@@ -118,12 +118,12 @@ jobs:
   windows-shared:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: stable
           cache: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - uses: msys2/setup-msys2@v2
@@ -147,7 +147,7 @@ jobs:
         run: |
           GOOS=windows GOARCH=amd64 LIB_PATH=dist/c/windows-amd64/handyid.dll PYTHON_PLATFORM_TAG=win_amd64 \
             ./scripts/build-python-wheel.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-windows
           path: |
@@ -160,8 +160,8 @@ jobs:
     needs: [verify, macos, windows-shared]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
       - name: Assemble per-language/per-platform zip packages
@@ -174,12 +174,12 @@ jobs:
           NPM_DIR=$(dirname "$(find artifacts -name handyid.mjs | head -1)")
           cp -r "$NPM_DIR" publish-raw/npm/package
           find release-out -maxdepth 1 -type f -print | sort
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-assets
           path: release-out/
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: publish-raw
           path: publish-raw/
@@ -190,11 +190,11 @@ jobs:
     if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version: stable
           cache: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-assets
           path: release
@@ -230,7 +230,7 @@ jobs:
           rm -rf "$GUID"
           curl -fsS -o /dev/null "https://pkg.go.dev/github.com/FachengG/handyid@${TAG}" || true
           echo "Go module release available: github.com/FachengG/handyid@${TAG}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: final-release-assets
           path: release/
@@ -241,7 +241,7 @@ jobs:
     if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version: stable
           cache: false
@@ -299,11 +299,11 @@ jobs:
       NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
       PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: publish-raw
           path: publish-raw
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: ${{ env.NPM_TOKEN != '' }}
         with:
           node-version: "22"

@@ -1,6 +1,6 @@
 [English](README.md) | 简体中文
 
-# handyid for Java
+# handyID for Java
 
 **简短、无歧义、便于人工识别的 ID，让人们阅读、书写、复制和重新录入时更少出错。**
 
@@ -313,3 +313,7 @@ public class Examples {
 ## 许可证
 
 MIT 许可证。版权所有 (c) 2026 Facheng Guo。
+
+## 可选功能与 Structured Seed（1.0.5，默认全部关闭）
+
+`HandyID` 新增 features（默认全部关闭；未开启时行为不变）： `capacityForOptions`、`capacityForOptions128`、`alphabetWithFeatures`、`encodeWithFeatures`、`decodeWithFeatures`、`validateCodeWithFeatures`、`validCodeWithFeatures`、`validateChecksum`、`suggestCorrectionsJSON`、Profile、Structured Seed（`structureSeed`、`generateSeed`、`migrateLegacySeed`、`inspectSeedJSON`、`seedEncode`、`seedDecode`、`seedValidate`）以及可选 Ed25519（`keygen`、`seedSign`、`seedVerifyJSON`、`seedRemoveSignature`）。功能配置 JSON 常量：`CHECKSUM_SETTINGS`、`ENHANCED_SETTINGS`、`READABILITY_DEFAULT_SETTINGS`。详见 [可选功能文档](../../docs/FEATURES.zh-CN.md)。

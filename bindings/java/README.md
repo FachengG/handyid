@@ -1,6 +1,6 @@
 English | [简体中文](README.zh-CN.md)
 
-# handyid for Java
+# handyID for Java
 
 **Short, unambiguous, human-friendly IDs that people can read, write, copy, and re-enter
 with fewer mistakes.**
@@ -326,3 +326,7 @@ public class Examples {
 ## License
 
 MIT License. Copyright (c) 2026 Facheng Guo.
+
+## Optional features and Structured Seeds (1.0.5, off by default)
+
+New features added by `HandyID` (all off by default; behavior unchanged unless enabled): `capacityForOptions`, `capacityForOptions128`, `alphabetWithFeatures`, `encodeWithFeatures`, `decodeWithFeatures`, `validateCodeWithFeatures`, `validCodeWithFeatures`, `validateChecksum`, `suggestCorrectionsJSON`, profile helpers, Structured Seed helpers (`structureSeed`, `generateSeed`, `migrateLegacySeed`, `inspectSeedJSON`, `seedEncode`, `seedDecode`, `seedValidate`) and optional Ed25519 helpers (`keygen`, `seedSign`, `seedVerifyJSON`, `seedRemoveSignature`). Settings JSON constants: `CHECKSUM_SETTINGS`, `ENHANCED_SETTINGS`, `READABILITY_DEFAULT_SETTINGS`. Full config: [Optional Features](../../docs/FEATURES.md).

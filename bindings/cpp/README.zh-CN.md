@@ -1,6 +1,6 @@
 [English](README.md) | 简体中文
 
-# handyid for C++
+# handyID for C++
 
 **简短、无歧义、便于人工识别的 ID，让人们阅读、书写、复制和重新录入时更少出错。**
 
@@ -282,3 +282,7 @@ int main() {
 ## 许可证
 
 MIT 许可证。版权所有 (c) 2026 Facheng Guo。
+
+## 可选功能与 Structured Seed（1.0.5，默认全部关闭）
+
+`handyid.hpp` 新增 features（默认全部关闭；未开启时行为不变）： `FeatureGenerator`、`capacityForOptions`、`capacityForOptions128`、`encodeWithFeatures`、`decodeWithFeatures`、`validCodeWithFeatures`、`validateChecksum`、`suggestCorrectionsJson`、Profile、Structured Seed（`structureSeed`、`generateSeed`、`migrateLegacySeed`、`inspectSeedJson`、`seedEncode`、`seedDecode`、`seedValidate`）以及可选 Ed25519（`ed25519Keygen`、`seedSign`、`seedVerifyJson`、`seedRemoveSignature`）。功能 JSON 如 `{"enhanced":true}`。详见 [可选功能文档](../../docs/FEATURES.zh-CN.md)。

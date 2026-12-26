@@ -10,8 +10,8 @@ jobs:
   lint:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: stable
           cache: false
@@ -23,22 +23,19 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: stable
           cache: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "22"
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "8.0.x"
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - name: Go vet and tests
@@ -64,30 +61,93 @@ jobs:
 
   go-compat:
     runs-on: ubuntu-22.04
-    strategy:
-      fail-fast: false
-      matrix:
-        # Every Go minor release from Go 1.18 (2022) through current, plus
-        # "stable" so future latest releases are covered automatically.
-        go-version:
-          - "1.18.x"
-          - "1.19.x"
-          - "1.20.x"
-          - "1.21.x"
-          - "1.22.x"
-          - "1.23.x"
-          - "1.24.x"
-          - "1.25.x"
-          - "1.26.x"
-          - "1.27.x"
-          - "stable"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
-          go-version: ${{ matrix.go-version }}
+          go-version: "1.18.x"
           cache: false
-      - name: Go vet and tests (Go ${{ matrix.go-version }})
+      - name: Go vet and tests (Go 1.18.x)
+        run: |
+          go vet ./...
+          go test ./...
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.19.x"
+          cache: false
+      - name: Go vet and tests (Go 1.19.x)
+        run: |
+          go vet ./...
+          go test ./...
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.20.x"
+          cache: false
+      - name: Go vet and tests (Go 1.20.x)
+        run: |
+          go vet ./...
+          go test ./...
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.21.x"
+          cache: false
+      - name: Go vet and tests (Go 1.21.x)
+        run: |
+          go vet ./...
+          go test ./...
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.22.x"
+          cache: false
+      - name: Go vet and tests (Go 1.22.x)
+        run: |
+          go vet ./...
+          go test ./...
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.23.x"
+          cache: false
+      - name: Go vet and tests (Go 1.23.x)
+        run: |
+          go vet ./...
+          go test ./...
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.24.x"
+          cache: false
+      - name: Go vet and tests (Go 1.24.x)
+        run: |
+          go vet ./...
+          go test ./...
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.25.x"
+          cache: false
+      - name: Go vet and tests (Go 1.25.x)
+        run: |
+          go vet ./...
+          go test ./...
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.x"
+          cache: false
+      - name: Go vet and tests (Go 1.26.x)
+        run: |
+          go vet ./...
+          go test ./...
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27.x"
+          cache: false
+      - name: Go vet and tests (Go 1.27.x)
+        run: |
+          go vet ./...
+          go test ./...
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "stable"
+          cache: false
+      - name: Go vet and tests (Go stable)
         run: |
           go vet ./...
           go test ./...

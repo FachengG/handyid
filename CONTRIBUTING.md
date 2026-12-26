@@ -1,4 +1,4 @@
-# Contributing to handyid
+# Contributing to handyID
 
 Thanks for your interest in `handyid`. Contributions are welcome, especially bug
 reports, additional cross-language parity checks, tests, and documentation
@@ -63,8 +63,8 @@ The repository is a single Go module with zero third-party Go dependencies.
   </tbody>
 </table>
 
-`scripts/test-bindings.sh` skips missing runtimes with a notice; any test that does run
-must pass.
+`scripts/test-bindings.sh` runs the binding tests for available runtimes; every test that
+runs must pass.
 
 ## Common commands
 
@@ -167,8 +167,8 @@ These rules protect persisted identifiers and cross-language compatibility.
 - Keep `DecodeSlot` and capacity validation overflow-safe for all admitted bases; test
   base 37 acceptance and base 38 rejection.
 - Document the known tradeoffs honestly in `DESIGN.md` when behavior is intentionally
-  limited (wrong seed not detected, no checksum in v1, modulo bias, not a security
-  primitive).
+  limited (wrong seed not detected in Basic/default v1, checksum optional and not
+  authentication, modulo bias, not a security primitive).
 - Maintain immutable, concurrency-safe objects and bounded work per call.
 
 ## Documentation parity
@@ -235,3 +235,8 @@ GitHub private vulnerability reporting.
 
 By contributing, you agree that your contributions are licensed under the MIT License
 (see [LICENSE](LICENSE)).
+
+## Optional feature/binding testing notes (1.0.5)
+
+- Regular CI runs Go (vet, race tests, short fuzz), build-dist, and cross-language bindings for locally available/standard toolchains (Python, Node/JS/WASI/TypeScript, C, C++, Java).
+- C# (.NET 8+) tests require the .NET 8 SDK; the release workflow installs `dotnet` and runs the binding tests through `scripts/test-bindings.sh`.

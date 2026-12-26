@@ -1,6 +1,6 @@
 English | [简体中文](README.zh-CN.md)
 
-# handyid cross-language bindings and artifacts
+# handyID cross-language bindings and artifacts
 
 `handyid` is a human-friendly deterministic identifier system — identifiers designed
 for humans, not just machines. The canonical implementation is the zero-dependency Go
@@ -207,7 +207,7 @@ module.
     </tr>
     <tr>
       <td align="center">C ABI shared library</td>
-      <td align="center">CI artifact <code>dist/c/&lt;os&gt;-&lt;arch&gt;/libhandyid.{dylib,so}</code> / <code>handyid.dll</code>; header <code>bindings/c/handyid.h</code> (published as <code>dist/c/handyid.h</code>)</td>
+      <td align="center">CI artifact <code>dist/c/&lt;os&gt;-&lt;arch&gt;/libhandyid.{dylib,so}</code> / <code>handyID.dll</code>; header <code>bindings/c/handyid.h</code> (published as <code>dist/c/handyid.h</code>)</td>
       <td align="center">C, C++, Rust, Ruby FFI, LuaJIT, Python <code>ctypes</code>, other FFI consumers</td>
     </tr>
     <tr>
@@ -222,12 +222,12 @@ module.
     </tr>
     <tr>
       <td align="center">JavaScript/TypeScript WASM bridge</td>
-      <td align="center"><code>dist/wasm/handyid-js.wasm</code> + <code>dist/wasm/wasm_exec.js</code> + <code>bindings/js/handyid.mjs</code> + <code>bindings/js/handyid.d.ts</code></td>
+      <td align="center"><code>dist/wasm/handyid-js.wasm</code> + <code>dist/wasm/wasm_exec.js</code> + <code>bindings/js/handyid.mjs</code> + <code>bindings/js/handyID.d.ts</code></td>
       <td align="center">Node.js 18+ ESM and browsers</td>
     </tr>
     <tr>
       <td align="center">TypeScript / npm package</td>
-      <td align="center"><code>bindings/js/package.json</code> + <code>handyid.mjs</code> + <code>handyid.d.ts</code> + <code>README.md</code> + <code>README.zh-CN.md</code>; <code>scripts/package-js.sh</code> stages the release tarball with bundled <code>handyid-js.wasm</code> + <code>wasm_exec.js</code></td>
+      <td align="center"><code>bindings/js/package.json</code> + <code>handyid.mjs</code> + <code>handyID.d.ts</code> + <code>README.md</code> + <code>README.zh-CN.md</code>; <code>scripts/package-js.sh</code> stages the release tarball with bundled <code>handyid-js.wasm</code> + <code>wasm_exec.js</code></td>
       <td align="center">Node.js 18+ and TypeScript consumers</td>
     </tr>
     <tr>
@@ -242,12 +242,12 @@ module.
     </tr>
     <tr>
       <td align="center">Java binding</td>
-      <td align="center"><code>bindings/java/src/handyid/HandyID.java</code> + CI-built <code>dist/java/handyid.jar</code></td>
+      <td align="center"><code>bindings/java/src/handyID/handyID.java</code> + CI-built <code>dist/java/handyid.jar</code></td>
       <td align="center">JDK 22+ (<code>java.lang.foreign</code>)</td>
     </tr>
     <tr>
       <td align="center">C# binding</td>
-      <td align="center"><code>bindings/csharp/src/HandyID.cs</code> (+ <code>HandyId.csproj</code>)</td>
+      <td align="center"><code>bindings/csharp/src/handyID.cs</code> (+ <code>handyID.csproj</code>)</td>
       <td align="center">.NET 6+ (P/Invoke; tests via .NET 8 SDK)</td>
     </tr>
   </tbody>
@@ -905,19 +905,16 @@ bounds; `ValidationResult(string Code, long Slot)`; `HandyIdException` with `Err
 the allowed alphabet in its message, matching the human transcription-check behavior.
 
 The C# binding is built from source (no precompiled .NET package is included in `dist/`);
-the C shared library is still required at runtime. It is not built locally in this
-repository; run its parity test when the .NET 8 SDK is installed (locally or in a CI job
-with `dotnet`; the library itself targets .NET 6+):
+the C shared library is still required at runtime. Run its parity test with the .NET 8 SDK
+(the library itself targets .NET 6+):
 
 ```bash
 HANDYID_LIBRARY="$PWD/dist/c/darwin-arm64/libhandyid.dylib" \
   dotnet run --project bindings/csharp/tests/HandyId.Tests.csproj -c Release
 ```
 
-`scripts/test-bindings.sh` runs this test automatically when `dotnet` is available and
-skips it with a notice otherwise; CI and release workflows install .NET 8 and run it. The test verifies the golden vectors, seed `42`
-examples, `TotalSlotsForAlphabet`, custom alphabet round-trips, invalid alphabets, and
-concurrent calls.
+The test verifies the golden vectors, seed `42` examples, `TotalSlotsForAlphabet`,
+custom alphabet round-trips, invalid alphabets, and concurrent calls.
 
 ## C++ binding
 
@@ -1103,7 +1100,7 @@ artifact from CI):
 - Java test (`bindings/java/test/HandyIDTest.java`, JDK 22+);
 - C# test (`bindings/csharp/tests/HandyId.Tests.csproj`, .NET 8 SDK).
 
-Missing runtimes are skipped with a notice; any failing test exits non-zero. Every
+Any failing test exits non-zero. Every
 golden-vector parity test loads the same
 [`testdata/format_v1_vectors.json`](../testdata/format_v1_vectors.json) (whose 64-bit
 slots are decimal strings to avoid JavaScript precision loss), so a mismatch in any
@@ -1144,3 +1141,7 @@ language fails against the frozen format v1 contract.
 - The Java jar is built only when `javac --release 22` is available; C# is built from
   source by the consumer's .NET SDK. Both still require the matching C shared library at
   runtime.
+
+## Optional features (1.0.5)
+
+New optional features added: checksum, readability, candidate corrections, local profiles, Structured Seeds, two-int64 capacity (128-bit limit), and optional Ed25519 Structured Seed signatures. All new features are off by default; behavior is unchanged unless explicitly enabled. See each language guide for exact signatures and [Optional Features](../docs/FEATURES.md) for configuration, Structured Seed format, signature states, capacity, and security notes.

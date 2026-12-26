@@ -60,7 +60,7 @@ security properties are intentionally limited and documented.
 - Anyone who knows the seed and configured alphabet can enumerate every code and decode
   every code. Possession of a code must not be treated as authorization; enforce
   authorization separately.
-- Do not use handyid codes as authentication tokens, password-reset tokens,
+- Do not use handyID codes as authentication tokens, password-reset tokens,
   authorization capabilities, session identifiers, API keys, or any token that must
   resist an active attacker.
 - SHA-256 is used only to derive deterministic shuffle and round parameters. The seed is
@@ -75,17 +75,22 @@ validation and decodes to a **different slot** instead of failing. Callers that 
 multiple seeds must route codes by a stable component prefix or request context before
 decoding.
 
-### No integrity protection in format v1
+### Default format v1 has no checksum; optional features exist
 
-Format v1 contains no checksum or check digit. Replacing a character with another
-character from the allowed alphabet produces another valid code and a different slot.
-Malformed lengths, invalid characters, and wrong case are rejected, but allowed-character
-tampering, transcription errors that land on another allowed character, and cross-seed
-codes are not detected by decoding. Callers should confirm decoded slots against their
-domain records. Do not rely on decode errors for tamper detection.
+In the default Basic configuration (all optional features disabled), format v1 contains
+no checksum or check digit. Replacing a character with another allowed character produces
+another valid code and a different slot; malformed lengths, invalid characters, and wrong
+case are rejected, but allowed-character transcription errors and cross-seed codes are
+not detected by default decoding. Callers should confirm decoded slots against domain
+records and must not rely on decode errors for tamper detection.
 
-A future presentation layer (for example a display code with a check suffix) could add
-human typo detection without changing v1 codes; it is not part of format v1.
+Optional features are opt-in and disabled by default: a radix-20 Damm-style checksum
+(optionally enabled alone or as part of `Enhanced`) detects accidental single-character
+substitutions and adjacent transpositions; Readability Optimization restricts output
+space with reversible constrained encoding; Structured Seeds add a 128-bit Master Seed,
+HKDF-SHA-256 derivation, canonical configuration and SHA-256 integrity; optional Ed25519
+signatures provide public-key provenance verification. Checksum does not validate the
+seed, and none of these features is encryption or authentication of real-world identity.
 
 ### Human-factors and case sensitivity
 
@@ -158,3 +163,17 @@ misread character; this is usability behavior, not a security control.
 Please allow time for a fix and coordinated disclosure before publishing details. Once a
 fix is available, the advisory and release notes will describe the impact and any
 workarounds.
+
+## 1.0.5 Optional features, Structured Seeds and Ed25519
+
+- **Single public format V1.** Optional features are disabled by default; legacy seeds, APIs, and IDs are unchanged when disabled.
+- **Checksum feature (including Enhanced)** detects accidental single-character substitutions and adjacent transpositions. It is not authentication, encryption, seed validation, or proof of record existence; two-character errors are not guaranteed to be detected.
+- **Readability Optimization** uses reversible constrained rank/unrank encoding and never post-edits characters. Exact capacity is exposed; rules may reduce capacity.
+- **Candidate corrections** are explicit only, never modify input, and never choose among ambiguous candidates.
+- **Structured Seed Master Seed** is exactly 128 bits of CSPRNG material (or caller-supplied 128-bit material). It is sensitive: structured seed strings are not encrypted and anyone holding one can read/use the Master Seed and configuration. Never log seeds, master material, private keys, or `legacy_seed_material`; `InspectJSON` redacts sensitive fields.
+- **HKDF-SHA-256** domain-separated derivation converts the 16-byte Master Seed into a 32-byte encoding seed for new Structured Seeds. Explicit legacy migration preserves original legacy seed bytes separately for exact V1 compatibility.
+- **SHA-256 integrity digest** covers the canonical core (`master.HIDSEED1.config`). It detects accidental corruption only; unkeyed SHA-256 is not authentication and can be recomputed by an attacker.
+- **Optional Ed25519 signature** (disabled by default, independent of Enhanced) provides public-key provenance verification for Structured Seeds. Private keys are never stored in seeds/logs/errors; public keys must be obtained through an independently trusted channel. A matching Key ID or an embedded/unverified key is not trust. Verification states are explicit and invalid/unsupported signatures are never silently downgraded. Valid signatures do not encrypt the seed or prove real-world identity.
+- **No HMAC Authentication Tag, no extra authenticating ID characters, no ID length increase for anti-forgery.** Signing does not alter IDs, length, or capacity.
+- **Capacity overflow** is limited to two int64 halves (positive signed 128-bit range `0..2^127-1`); larger configurations fail explicitly with `capacity_overflow` rather than truncating.
+- **Local-only**: profiles, seed generation, HKDF, hashing, and Ed25519 signing/verification run locally with standard library primitives; no server, KMS, Vault, cloud service, or database is required.

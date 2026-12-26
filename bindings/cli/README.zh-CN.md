@@ -1,6 +1,6 @@
 [English](README.md) | 简体中文
 
-# handyid CLI
+# handyID CLI
 
 **简短、无歧义、便于人工识别的 ID，让人们阅读、书写、复制和重新录入时更少出错——
 从任何语言通过 JSON 命令行工具调用。**
@@ -113,7 +113,7 @@ handyid normalize -code ' 57DF '
 # {"code":"57DF","ok":true}
 
 handyid version
-# {"build_version":"v1.0.4","format_version":1,"go_version":"go1.27.x","name":"handyid"}
+# {"build_version":"v1.0.5","format_version":1,"go_version":"go1.27.x","name":"handyid"}
 ```
 
 自定义字母表和长度范围的用法与 Go API 相同：
@@ -176,3 +176,9 @@ handyid encode -seed 42 -slot 1 -min-length 5 -max-length 3
 ## 许可证
 
 MIT 许可证。版权所有 (c) 2026 Facheng Guo。
+
+## 可选功能与 Structured Seed（1.0.5，默认全部关闭）
+
+通过参数新增 features（默认全部关闭；未开启时行为不变）：`-checksum`、`-checksum-version`、`-enhanced`、`-readability`、`-max-consecutive-same`、`-max-occurrences`、`-forbidden-pattern`、`-check-checksum-boundary`、`-structured-seed`、`-profile-file`、`-key-id`、`-signature-public-key`、`-allow-unverified-signature`。
+
+新增命令：`suggest-corrections`、`seed generate|migrate|inspect|keygen|sign|verify|remove-signature`。启用 checksum 时长度参数表示包含校验位的最终总长度。详见 [可选功能文档](../../docs/FEATURES.zh-CN.md)。

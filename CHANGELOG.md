@@ -2,8 +2,48 @@
 
 All notable changes to `handyid` are documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
-this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [1.0.5] - 2026-12-26
+
+### Added (all optional features; disabled by default)
+- Optional **Checksum** feature (Damm-style radix-20 check character over a fixed
+  20×20 totally anti-symmetric quasigroup, length-bound initial state). Total ID
+  length includes the checksum character; capacity is reduced accordingly.
+- Optional **Readability Optimization**: max consecutive identical characters,
+  per-character occurrence limits, forbidden patterns, optional checksum-boundary
+  check, with deterministic reversible rank/unrank constrained encoding.
+- Explicit **SuggestCorrections** (substitutions, adjacent swaps, optional
+  non-adjacent swaps, expected-length insertion/deletion); never auto-applies.
+- Local **Seed Profiles** (`LoadSeedProfiles`, explicit `key-id`, historical
+  seed compatibility, schema versioning, no seed logging).
+- **Enhanced** fixed profile (V1 format + checksum + no adjacent identical
+  characters across the entire ID + 4–16 default total lengths) and **Basic**
+  legacy-preserving profile.
+- **Structured Seeds**: 128-bit CSPRNG Master Seed, HKDF-SHA-256 derived
+  encoding seed, canonical configuration, full SHA-256 integrity digest,
+  explicit legacy migration (`HIDSEED1` identifier, `<master_hex32>.<HIDSEED1>.
+  <config_b64url>.<sha256_hex>`).
+- Optional **Ed25519** Structured Seed signature block (disabled by default;
+  independent of Enhanced; canonical length-prefixed signing input with domain
+  separator; explicit verification states; never changes IDs, lengths, or
+  capacity).
+- CLI: feature flags, `seed generate|migrate|inspect|keygen|sign|verify|
+  remove-signature`, `suggest-corrections`, structured-seed encode/decode/validate.
+- Bindings: C ABI, Python, JavaScript/WASM, C++, Java, C# updated for feature,
+  Structured Seed, Ed25519, and two-int64 capacity APIs.
+- Capacity values exceeding int64 are assembled from two int64 halves
+  (`Int128`, `CapacityForOptions128`, C `*_128` ABI, Python/JS/C++/Java/C#
+  wrappers); temporary limit is `0..2^127-1`, larger configurations return
+  `capacity_overflow`.
+- Documentation: all docs updated for optional features, Structured Seeds,
+  Ed25519, two-int64 capacity, and the one-switch `enhanced=true` entry point;
+  detailed configuration and operations live in `docs/FEATURES*.md`.
+
+### Unchanged
+- Format v1 is the only public encoding format. Legacy APIs, tutorials, CLI
+  behavior, alphabet/length defaults, golden vectors, and legacy seeds remain
+  byte-for-byte compatible when optional features are not enabled.
 
 ## [1.0.4] - 2026-12-25
 

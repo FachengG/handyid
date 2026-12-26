@@ -1,6 +1,6 @@
 [English](README.md) | 简体中文
 
-# handyid
+# handyID
 
 **面向 JavaScript 和 TypeScript 的简短、无歧义、便于人工识别的 ID —— 由 Go 编译的
 WebAssembly 核心驱动。**
@@ -472,3 +472,16 @@ for (const run of errorCases) {
 ## 许可证
 
 MIT 许可证。版权所有 (c) 2026 Facheng Guo。
+
+## 可选功能（1.0.5，默认全部关闭）
+
+`loadHandyID()` 新增 features（默认全部关闭；未开启时行为不变）：
+
+- `encodeWithFeatures`、`decodeWithFeatures`、`alphabetWithFeatures`、`capacityForOptions`（返回 `BigInt`；超过 int64 的容量按两个 int64 拼装）
+- `validateCode`、`validCode`、`validateChecksum`、`suggestCorrections`（显式调用，不修改输入）
+- 选项：`enhanced`、`checksum`、`checksumVersion`、`readability`、`maxConsecutiveSame`、`maxOccurrences`、`forbiddenPatterns`、`checkChecksumBoundary`
+- Profile：`profileActiveKeyID`、`profileEncode`、`profileDecode`
+- Structured Seed：`structureSeed`、`generateSeed`、`migrateLegacySeed`、`inspectSeed`、`seedEncode`、`seedDecode`、`seedValidate`
+- 可选 Ed25519：`seedKeygen`、`seedSign`、`seedVerify`（返回明确状态）、`seedRemoveSignature`
+
+完整配置与操作说明见 [可选功能文档](../../docs/FEATURES.zh-CN.md)。

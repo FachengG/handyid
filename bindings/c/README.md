@@ -1,6 +1,6 @@
 English | [简体中文](README.zh-CN.md)
 
-# handyid for C
+# handyID for C
 
 **Short, unambiguous, human-friendly IDs that people can read, write, copy, and re-enter
 with fewer mistakes.**
@@ -354,3 +354,9 @@ int main(void) {
 ## License
 
 MIT License. Copyright (c) 2026 Facheng Guo.
+
+## Optional features and Structured Seeds (1.0.5, off by default)
+
+New features added to the C ABI (all off by default; behavior unchanged unless enabled): `handyid_capacity_for_options`, `handyid_capacity_for_options_128` (`high`/`low` int64 halves when > int64), `handyid_shuffled_alphabet_with_features`, `handyid_encode_with_features`, `handyid_decode_with_features`, `handyid_validate_code_with_features`, `handyid_validate_checksum`, `handyid_suggest_corrections_json`, profile functions, Structured Seed functions (`handyid_seed_structure/generate/migrate/inspect_json/encode/decode/validate`), and optional Ed25519 functions (`handyid_seed_keygen/sign/verify_json/remove_signature`).
+
+Feature settings are passed as JSON, e.g. `{"enhanced":true}` or `{"checksum":{"enabled":true,"version":1}}`; empty/NULL disables all features and matches original V1. See [handyid.h](handyid.h) and [Optional Features](../../docs/FEATURES.md).

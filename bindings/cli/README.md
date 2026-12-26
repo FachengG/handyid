@@ -1,6 +1,6 @@
 English | [简体中文](README.zh-CN.md)
 
-# handyid CLI
+# handyID CLI
 
 **Short, unambiguous, human-friendly IDs that people can read, write, copy, and re-enter
 with fewer mistakes — from any language via a JSON CLI.**
@@ -121,7 +121,7 @@ handyid normalize -code ' 57DF '
 # {"code":"57DF","ok":true}
 
 handyid version
-# {"build_version":"v1.0.4","format_version":1,"go_version":"go1.27.x","name":"handyid"}
+# {"build_version":"v1.0.5","format_version":1,"go_version":"go1.27.x","name":"handyid"}
 ```
 
 Custom alphabet and length bounds work the same way as the Go API:
@@ -185,3 +185,9 @@ stored IDs.
 ## License
 
 MIT License. Copyright (c) 2026 Facheng Guo.
+
+## Optional features and Structured Seeds (1.0.5, off by default)
+
+New features added through flags (all off by default; behavior unchanged unless enabled): `-checksum`, `-checksum-version`, `-enhanced`, `-readability`, `-max-consecutive-same`, `-max-occurrences`, `-forbidden-pattern`, `-check-checksum-boundary`, `-structured-seed`, `-profile-file`, `-key-id`, `-signature-public-key`, `-allow-unverified-signature`.
+
+New commands: `suggest-corrections`, `seed generate|migrate|inspect|keygen|sign|verify|remove-signature`. `-min-length`/`-max-length` are total ID lengths including checksum when checksum is enabled. See [Optional Features](../../docs/FEATURES.md) for JSON configs, Structured Seed layout, signature states, and capacity limits.

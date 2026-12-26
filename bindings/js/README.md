@@ -1,6 +1,6 @@
 English | [简体中文](README.zh-CN.md)
 
-# handyid
+# handyID
 
 **Short, unambiguous, human-friendly IDs for JavaScript and TypeScript — powered by a
 Go-compiled WebAssembly core.**
@@ -489,3 +489,16 @@ for (const run of errorCases) {
 ## License
 
 MIT License. Copyright (c) 2026 Facheng Guo.
+
+## Optional features (1.0.5, off by default)
+
+New features added by `loadHandyID()` (all off by default; behavior unchanged unless enabled):
+
+- `encodeWithFeatures(seed, slot, alphabet, options)`, `decodeWithFeatures(seed, code, alphabet, options)`, `alphabetWithFeatures(...)`, `capacityForOptions(alphabet, options)` (returns `BigInt`; >int64 capacity uses two-int64 assembly)
+- `validateCode`, `validCode`, `validateChecksum`, `suggestCorrections(input, alphabet, options)` (explicit, returns all candidates)
+- `options`: `{ enhanced, checksum, checksumVersion, readability, maxConsecutiveSame, maxOccurrences, forbiddenPatterns, checkChecksumBoundary, expectedLength, includeNonAdjacent }`
+- Profiles: `profileActiveKeyID(path)`, `profileEncode(path, keyID, slot)`, `profileDecode(path, keyID, formatVersion, code)`
+- Structured Seeds: `structureSeed(master, alphabet, options)`, `generateSeed(alphabet, options)`, `migrateLegacySeed(legacy, alphabet, options)`, `inspectSeed(value)`, `seedEncode`, `seedDecode`, `seedValidate`
+- Optional Ed25519: `seedKeygen()`, `seedSign(seed, privateKey, keyID)`, `seedVerify(seed, publicKey)` returning explicit states, `seedRemoveSignature(seed)`
+
+Full details: [Optional Features](../../docs/FEATURES.md).

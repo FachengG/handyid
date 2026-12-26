@@ -1,6 +1,6 @@
 English | [简体中文](README.zh-CN.md)
 
-# handyid for C++
+# handyID for C++
 
 **Short, unambiguous, human-friendly IDs that people can read, write, copy, and re-enter
 with fewer mistakes.**
@@ -291,3 +291,7 @@ int main() {
 ## License
 
 MIT License. Copyright (c) 2026 Facheng Guo.
+
+## Optional features and Structured Seeds (1.0.5, off by default)
+
+New features added by `handyid.hpp` (all off by default; behavior unchanged unless enabled): `FeatureGenerator(seed, alphabet, minLength, maxLength, settingsJson)`, `capacityForOptions`, `capacityForOptions128`, `encodeWithFeatures`, `decodeWithFeatures`, `validCodeWithFeatures`, `validateChecksum`, `suggestCorrectionsJson`, profile helpers, Structured Seed helpers (`structureSeed`, `generateSeed`, `migrateLegacySeed`, `inspectSeedJson`, `seedEncode`, `seedDecode`, `seedValidate`) and optional Ed25519 helpers (`ed25519Keygen`, `seedSign`, `seedVerifyJson`, `seedRemoveSignature`). Settings JSON: `{"enhanced":true}`, `{"checksum":{"enabled":true}}`, etc. See [Optional Features](../../docs/FEATURES.md).

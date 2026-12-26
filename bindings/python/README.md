@@ -1,6 +1,6 @@
 English | [简体中文](README.zh-CN.md)
 
-# handyid for Python
+# handyID for Python
 
 **Short, unambiguous, human-friendly IDs that people can read, write, copy, and re-enter
 with fewer mistakes.**
@@ -153,7 +153,7 @@ print(total_slots())                      # 4311578947360000
   </thead>
   <tbody>
     <tr>
-      <td align="center"><code>HandyID(seed, alphabet=None, min_length=None, max_length=None)</code></td>
+      <td align="center"><code>handyID(seed, alphabet=None, min_length=None, max_length=None)</code></td>
       <td align="center">Seed-bound generator/validator. Empty/<code>None</code> alphabet selects the default; <code>None</code>/0 lengths select defaults 4..12. Raises <code>InvalidSeedError</code>, <code>InvalidAlphabetError</code> or <code>InvalidLengthError</code>.</td>
     </tr>
     <tr>
@@ -475,3 +475,18 @@ for call, error_type in [
 ## License
 
 MIT License. Copyright (c) 2026 Facheng Guo.
+
+## Optional features (1.0.5, off by default)
+
+New features added (all off by default; behavior is unchanged unless enabled):
+
+- `FeatureGenerator(seed, alphabet=None, min_length=None, max_length=None, *, enhanced=False, checksum=False, checksum_version=None, readability=False, max_consecutive_same=None, max_occurrences=None, forbidden_patterns=None, check_checksum_boundary=False)` with `.encode()/.decode()/.validate()/.valid()/.alphabet()/.total_slots()`
+- `capacity_for_options(...)` (returns Python int; Enhanced capacity assembled from two int64 halves)
+- `encode_with_features`, `decode_with_features`, `validate_code`, `valid_code`, `validate_checksum`
+- `suggest_corrections(...)` returning the explicit deterministic result dictionary (`checksum_validated`, `status`, `candidates`, never modifies input)
+- Profiles: `profile_active_key_id`, `profile_encode`, `profile_decode(path, key_id, format_version, code)`
+- Structured Seeds: `structure_seed(random_material, ..., enhanced=True)`, `generate_seed`, `migrate_legacy_seed`, `inspect_seed`, `seed_encode`, `seed_decode`, `seed_validate`
+- Optional Ed25519: `seed_keygen`, `seed_sign`, `seed_verify`, `seed_remove_signature`, `ed25519_key_fingerprint`; explicit verification states (`unsigned`, `signed_not_verified`, `valid`, `invalid`)
+- Typed errors include `ChecksumMismatchError`, `ReadabilityViolationError`, `InvalidStructuredSeedError`, `StructuredSeedHashMismatchError`, `SignatureVerificationFailedError`, `TrustedPublicKeyRequiredError`.
+
+Full configuration/format/operations: [Optional Features](../../docs/FEATURES.md).

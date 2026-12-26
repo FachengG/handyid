@@ -1,6 +1,6 @@
 English | [简体中文](README.zh-CN.md)
 
-# handyid for C# / .NET
+# handyID for C# / .NET
 
 **Short, unambiguous, human-friendly IDs that people can read, write, copy, and re-enter
 with fewer mistakes.**
@@ -317,3 +317,7 @@ foreach (Action run in errors) {
 ## License
 
 MIT License. Copyright (c) 2026 Facheng Guo.
+
+## Optional features and Structured Seeds (1.0.5, off by default)
+
+New features added by `Generator` (all off by default; behavior unchanged unless enabled): `CapacityForOptions`, `CapacityForOptions128` (two-int64 `Int128` for values above int64), `EncodeWithFeatures`, `DecodeWithFeatures`, `ValidateCodeWithFeatures`, `ValidCodeWithFeatures`, `ValidateChecksum`, `SuggestCorrectionsJson`, profile helpers, Structured Seed helpers (`StructureSeed`, `GenerateSeed`, `MigrateLegacySeed`, `InspectSeedJson`, `SeedEncode`, `SeedDecode`, `SeedValidate`), and optional Ed25519 helpers (`Keygen`, `SeedSign`, `SeedVerifyJson`, `SeedRemoveSignature`). Requires .NET 8+. Settings constants: `ChecksumSettings`, `EnhancedSettings`, `ReadabilityDefaultSettings`. Full config: [Optional Features](../../docs/FEATURES.md).

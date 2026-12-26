@@ -1,6 +1,6 @@
 [English](README.md) | 简体中文
 
-# handyid for C
+# handyID for C
 
 **简短、无歧义、便于人工识别的 ID，让人们阅读、书写、复制和重新录入时更少出错。**
 
@@ -343,3 +343,9 @@ int main(void) {
 ## 许可证
 
 MIT 许可证。版权所有 (c) 2026 Facheng Guo。
+
+## 可选功能与 Structured Seed（1.0.5，默认全部关闭）
+
+C ABI 新增 features（默认全部关闭；未开启时行为不变）： `handyid_capacity_for_options`、`handyid_capacity_for_options_128`（超过 int64 时用 high/low 两个 int64 拼装）、`handyid_shuffled_alphabet_with_features`、`handyid_encode_with_features`、`handyid_decode_with_features`、`handyid_validate_code_with_features`、`handyid_validate_checksum`、`handyid_suggest_corrections_json`、Profile 函数、Structured Seed 函数以及可选 Ed25519 函数（keygen/sign/verify_json/remove_signature）。
+
+功能配置通过 JSON 传入，如 `{"enhanced":true}` 或 `{"checksum":{"enabled":true,"version":1}}`；空/NULL 表示全部关闭，行为与原 V1 完全一致。详见 [handyid.h](handyid.h) 与 [可选功能文档](../../docs/FEATURES.zh-CN.md)。

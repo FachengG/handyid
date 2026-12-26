@@ -1,6 +1,6 @@
 English | [简体中文](README.zh-CN.md)
 
-# handyid for WASI (`wasip1/wasm`)
+# handyID for WASI (`wasip1/wasm`)
 
 **Short, unambiguous, human-friendly IDs that people can read, write, copy, and re-enter
 with fewer mistakes — in a portable WebAssembly module.**
@@ -142,7 +142,7 @@ wasmtime handyid-wasi.wasm decode -seed 42 -code 4R -min-length 2 -max-length 4
 # {"code":"4R","ok":true,"slot":1,"slot_text":"1"}
 
 wasmtime handyid-wasi.wasm version
-# {"build_version":"v1.0.4","format_version":1,"go_version":"go1.27.x","name":"handyid"}
+# {"build_version":"v1.0.5","format_version":1,"go_version":"go1.27.x","name":"handyid"}
 ```
 
 ### Errors and exit codes
@@ -180,3 +180,7 @@ stored IDs.
 ## License
 
 MIT License. Copyright (c) 2026 Facheng Guo.
+
+## Optional features and Structured Seeds (1.0.5, off by default)
+
+The WASI CLI is built from the same `cmd/handyid` source and adds the same feature flags and `seed` / `suggest-corrections` subcommands described in the CLI guide and [Optional Features](../../docs/FEATURES.md). All new features are off by default; behavior is unchanged unless enabled.

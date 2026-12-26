@@ -151,5 +151,56 @@ assert.throws(
     error.message.includes(customAlphabet),
 );
 
-// Capture the exact format version constants.
+// Optional features (all disabled by default).
+assert.equal(handyid.capacityForOptions(), 4311578947360000n);
+assert.equal(handyid.capacityForOptions(undefined, { checksum: true }), 215578947368000n);
+assert.equal(handyid.capacityForOptions(undefined, { enhanced: true }), 16024522975128986079n);
+const checksumCode = handyid.encodeWithFeatures("42", 42n, undefined, { checksum: true });
+assert.equal(checksumCode.length, 4);
+assert.equal(handyid.decodeWithFeatures("42", checksumCode, undefined, { checksum: true }), 42n);
+assert.equal(handyid.validateChecksum(checksumCode, undefined, { checksum: true }).checksumOk, true);
+const mutatedChecksum = (checksumCode[0] !== "3" ? "3" : "4") + checksumCode.slice(1);
+assert.equal(handyid.validCode(mutatedChecksum, undefined, { checksum: true }), false);
+assert.throws(
+  () => handyid.decodeWithFeatures("42", mutatedChecksum, undefined, { checksum: true }),
+  (error) => error instanceof HandyIDError && error.code === "checksum_mismatch",
+);
+const enhancedCode = handyid.encodeWithFeatures("enhanced-legacy", 42n, undefined, { enhanced: true });
+for (let i = 0; i + 1 < enhancedCode.length; i++) {
+  assert.notEqual(enhancedCode[i], enhancedCode[i + 1]);
+}
+assert.equal(handyid.decodeWithFeatures("enhanced-legacy", enhancedCode, undefined, { enhanced: true }), 42n);
+const suggestions = handyid.suggestCorrections(mutatedChecksum, undefined, { checksum: true });
+assert.equal(suggestions.input, mutatedChecksum);
+assert.equal(suggestions.checksum_validated, true);
+
+// Structured Seed: 128-bit master seed, HKDF-derived encoding, full recovery.
+const structuredSeed = handyid.structureSeed("0123456789abcdef", undefined, { enhanced: true });
+const seedParts = structuredSeed.split(".");
+assert.equal(seedParts.length, 4);
+assert.equal(seedParts[1], "HIDSEED1");
+assert.equal(seedParts[0].length, 32);
+assert.equal(seedParts[3].length, 64);
+const seededCode = handyid.seedEncode(structuredSeed, 42n);
+assert.equal(handyid.seedDecode(structuredSeed, seededCode), 42n);
+assert.equal(handyid.seedValidate(structuredSeed, seededCode), true);
+const inspection = handyid.inspectSeed(structuredSeed);
+assert.equal(inspection.kind, "structured");
+assert.equal(inspection.hash_valid, true);
+assert.equal(inspection.profile, "enhanced");
+assert.equal(structuredSeed.includes("0123456789abcdef"), false);
+
+const keys = handyid.seedKeygen();
+const signedSeed = handyid.seedSign(structuredSeed, keys.private_key, "js-key");
+assert.equal(signedSeed.split(".").length, 5);
+const signature = handyid.seedVerify(signedSeed, keys.public_key);
+assert.equal(signature.state, "valid");
+assert.equal(signature.verified, true);
+assert.equal(handyid.seedVerify(signedSeed).state, "signed_not_verified");
+const otherKeys = handyid.seedKeygen();
+assert.equal(handyid.seedVerify(signedSeed, otherKeys.public_key).state, "invalid");
+assert.equal(handyid.seedRemoveSignature(signedSeed).seed, structuredSeed);
+// Signing never changes generated IDs.
+assert.equal(handyid.seedEncode(signedSeed, 42n), seededCode);
+
 console.log("javascript wasm bindings: ok");

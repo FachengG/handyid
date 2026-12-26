@@ -32,6 +32,23 @@ from handyid import (  # noqa: E402
     valid,
     validate,
     validate_seed,
+    FeatureGenerator,
+    ChecksumMismatchError,
+    capacity_for_options,
+    encode_with_features,
+    decode_with_features,
+    validate_code,
+    valid_code,
+    validate_checksum,
+    suggest_corrections,
+    structure_seed,
+    seed_encode,
+    seed_decode,
+    inspect_seed,
+    seed_keygen,
+    seed_sign,
+    seed_verify,
+    seed_remove_signature,
 )
 
 
@@ -197,6 +214,50 @@ def main() -> None:
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         list(pool.map(worker, range(8)))
+
+    # Optional features (all disabled by default).
+    assert capacity_for_options() == TOTAL_SLOTS
+    assert capacity_for_options(checksum=True) == 215578947368000
+    assert capacity_for_options(enhanced=True) == 16024522975128986079
+    checksum_gen = FeatureGenerator("42", checksum=True)
+    checksum_code = checksum_gen.encode(42)
+    assert len(checksum_code) == 4
+    assert checksum_gen.decode(checksum_code) == 42
+    assert validate_checksum(checksum_code, checksum=True) is True
+    mutated = ("3" if checksum_code[0] != "3" else "4") + checksum_code[1:]
+    assert valid_code(mutated, checksum=True) is False
+    assert validate_checksum(mutated, checksum=True) is False
+    try:
+        checksum_gen.decode(mutated)
+    except ChecksumMismatchError:
+        pass
+    else:
+        raise AssertionError("expected ChecksumMismatchError")
+    enhanced = FeatureGenerator("enhanced-legacy", enhanced=True)
+    enhanced_code = enhanced.encode(42)
+    assert all(enhanced_code[i] != enhanced_code[i + 1] for i in range(len(enhanced_code) - 1))
+    assert enhanced.decode(enhanced_code) == 42
+    suggestions = suggest_corrections(mutated, checksum=True)
+    assert suggestions["input"] == mutated and suggestions["checksum_validated"] is True
+
+    # Structured Seed: 128-bit master seed, HKDF-derived encoding, recovery.
+    structured = structure_seed("0123456789abcdef", enhanced=True)
+    parts = structured.split(".")
+    assert len(parts) == 4 and parts[1] == "HIDSEED1" and len(parts[0]) == 32 and len(parts[3]) == 64
+    assert seed_decode(structured, seed_encode(structured, 42)) == 42
+    inspected = inspect_seed(structured)
+    assert inspected["kind"] == "structured" and inspected["hash_valid"] is True
+    assert inspected["profile"] == "enhanced"
+
+    keys = seed_keygen()
+    signed = seed_sign(structured, keys["private_key"], "py-key")
+    assert len(signed.split(".")) == 5
+    verification = seed_verify(signed, keys["public_key"])
+    assert verification["state"] == "valid" and verification["verified"] is True
+    assert seed_verify(signed)["state"] == "signed_not_verified"
+    other = seed_keygen()
+    assert seed_verify(signed, other["public_key"])["state"] == "invalid"
+    assert seed_remove_signature(signed) == structured
 
     print("python bindings: ok")
 

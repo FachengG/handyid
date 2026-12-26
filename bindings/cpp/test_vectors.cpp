@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cstdint>
 #include <cassert>
 #include <fstream>
 #include <functional>
@@ -338,6 +339,46 @@ int main() {
     expectError(
         [] { handyid::validate("42", "0000", false, "aab"); },
         "invalid_alphabet");
+
+    // Optional feature and Structured Seed smoke tests.
+    assert(handyid::capacityForOptions() == handyid::kTotalSlots);
+    assert(handyid::capacityForOptions("", 0, 0, "{\"checksum\":{\"enabled\":true,\"version\":1}}") == 215578947368000LL);
+    {
+        const handyid::Int128 enhancedCapacity =
+            handyid::capacityForOptions128("", 0, 0, "{\"enhanced\":true}");
+        assert(enhancedCapacity.high == 0);
+        assert(static_cast<std::uint64_t>(enhancedCapacity.low) == 16024522975128986079ULL);
+    }
+    const std::string checksumCode = handyid::encodeWithFeatures(
+        "42", 42, "", 0, 0, "{\"checksum\":{\"enabled\":true,\"version\":1}}");
+    assert(checksumCode.size() == 4);
+    assert(handyid::decodeWithFeatures(
+               "42", checksumCode, "", 0, 0, "{\"checksum\":{\"enabled\":true,\"version\":1}}") == 42);
+    assert(handyid::validCodeWithFeatures(checksumCode, "", 0, 0,
+                                          "{\"checksum\":{\"enabled\":true,\"version\":1}}"));
+    const std::string enhancedCode =
+        handyid::encodeWithFeatures("enhanced-legacy", 42, "", 0, 0, "{\"enhanced\":true}");
+    for (std::size_t i = 0; i + 1 < enhancedCode.size(); ++i) {
+        assert(enhancedCode[i] != enhancedCode[i + 1]);
+    }
+    assert(handyid::decodeWithFeatures("enhanced-legacy", enhancedCode, "", 0, 0,
+                                       "{\"enhanced\":true}") == 42);
+    const std::string structured = handyid::structureSeed("0123456789abcdef", "", 0, 0,
+                                                          "{\"enhanced\":true}");
+    const std::string seededCode = handyid::seedEncode(structured, 42);
+    assert(handyid::seedDecode(structured, seededCode) == 42);
+    assert(handyid::seedValidate(structured, seededCode));
+    assert(handyid::inspectSeedJson(structured).find("\"enhanced\"") != std::string::npos);
+
+    {
+        const handyid::Ed25519KeyPair keys = handyid::ed25519Keygen();
+        const std::string signedSeed = handyid::seedSign(structured, keys.privateKey, "cpp-key");
+        assert(signedSeed.find("ed25519:v1:") != std::string::npos);
+        const std::string verified = handyid::seedVerifyJson(signedSeed, keys.publicKey);
+        assert(verified.find("\"valid\"") != std::string::npos);
+        assert(handyid::seedRemoveSignature(signedSeed) == structured);
+        assert(handyid::seedEncode(signedSeed, 42) == seededCode);
+    }
 
     std::cout << "c++ bindings: ok (" << checkedSlots << " golden slots)\n";
     return 0;

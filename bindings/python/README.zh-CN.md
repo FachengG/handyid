@@ -1,6 +1,6 @@
 [English](README.md) | 简体中文
 
-# handyid for Python
+# handyID for Python
 
 **简短、无歧义、便于人工识别的 ID，让人们阅读、书写、复制和重新录入时更少出错。**
 
@@ -141,7 +141,7 @@ print(total_slots())                      # 4311578947360000
   </thead>
   <tbody>
     <tr>
-      <td align="center"><code>HandyID(seed, alphabet=None, min_length=None, max_length=None)</code></td>
+      <td align="center"><code>handyID(seed, alphabet=None, min_length=None, max_length=None)</code></td>
       <td align="center">绑定种子的生成器/校验器。空或 <code>None</code> 字母表选择默认值；<code>None</code>/0 长度选择默认值 4..12。可能抛出 <code>InvalidSeedError</code>、<code>InvalidAlphabetError</code> 或 <code>InvalidLengthError</code>。</td>
     </tr>
     <tr>
@@ -460,3 +460,17 @@ for call, error_type in [
 ## 许可证
 
 MIT 许可证。版权所有 (c) 2026 Facheng Guo。
+
+## 可选功能（1.0.5，默认全部关闭）
+
+新增 features（默认全部关闭；未开启时行为不变）：
+
+- `FeatureGenerator(seed, alphabet=None, min_length=None, max_length=None, *, enhanced=False, checksum=False, ...)` 及 `.encode()/.decode()/.validate()/.valid()/.alphabet()/.total_slots()`
+- `capacity_for_options(...)`（返回 Python int；Enhanced 超过 int64 的容量按两个 int64 拼装还原）
+- `encode_with_features`、`decode_with_features`、`validate_code`、`valid_code`、`validate_checksum`
+- `suggest_corrections(...)`：显式返回候选字典（`checksum_validated`、`status`、`candidates`，不自动改输入）
+- Profile：`profile_active_key_id`、`profile_encode`、`profile_decode(path, key_id, format_version, code)`
+- Structured Seed：`structure_seed(random_material, ..., enhanced=True)`、`generate_seed`、`migrate_legacy_seed`、`inspect_seed`、`seed_encode`、`seed_decode`、`seed_validate`
+- 可选 Ed25519：`seed_keygen`、`seed_sign`、`seed_verify`、`seed_remove_signature`、`ed25519_key_fingerprint`，明确区分 `unsigned` / `signed_not_verified` / `valid` / `invalid`
+
+完整配置与操作说明见 [可选功能文档](../../docs/FEATURES.zh-CN.md)。

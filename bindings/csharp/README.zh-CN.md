@@ -1,6 +1,6 @@
 [English](README.md) | 简体中文
 
-# handyid for C# / .NET
+# handyID for C# / .NET
 
 **简短、无歧义、便于人工识别的 ID，让人们阅读、书写、复制和重新录入时更少出错。**
 
@@ -307,3 +307,7 @@ foreach (Action run in errors) {
 ## 许可证
 
 MIT 许可证。版权所有 (c) 2026 Facheng Guo。
+
+## 可选功能与 Structured Seed（1.0.5，默认全部关闭）
+
+`Generator` 新增 features（默认全部关闭；未开启时行为不变）： `CapacityForOptions`、`CapacityForOptions128`（超过 int64 用两个 int64 的 `Int128` 表示）、`EncodeWithFeatures`、`DecodeWithFeatures`、`ValidateCodeWithFeatures`、`ValidCodeWithFeatures`、`ValidateChecksum`、`SuggestCorrectionsJson`、Profile、Structured Seed（`StructureSeed`、`GenerateSeed`、`MigrateLegacySeed`、`InspectSeedJson`、`SeedEncode`、`SeedDecode`、`SeedValidate`）以及可选 Ed25519（`Keygen`、`SeedSign`、`SeedVerifyJson`、`SeedRemoveSignature`）。需要 .NET 8+。详见 [可选功能文档](../../docs/FEATURES.zh-CN.md)。

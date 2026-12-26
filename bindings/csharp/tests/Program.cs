@@ -302,4 +302,32 @@ System.Threading.Tasks.Parallel.For(0, 8, worker =>
     }
 });
 
+// Optional features (disabled by default), 128-bit capacity assembly,
+// Structured Seeds, and optional Ed25519 signatures.
+Check(Generator.CapacityForOptions(null, 0, 0, Generator.ChecksumSettings) == 215578947368000L, "checksum capacity");
+HandyId.Int128 enhancedCapacity = Generator.CapacityForOptions128(null, 0, 0, Generator.EnhancedSettings);
+Check(enhancedCapacity.ToString() == "16024522975128986079", "enhanced 128-bit capacity");
+Check(!enhancedCapacity.FitsInt64 && enhancedCapacity.ToBigInteger().ToString() == enhancedCapacity.ToString(), "two int64 assembly");
+string checksumCode = Generator.EncodeWithFeatures("42", 42, null, 0, 0, Generator.ChecksumSettings);
+Check(checksumCode.Length == 4 && Generator.DecodeWithFeatures("42", checksumCode, null, 0, 0, Generator.ChecksumSettings) == 42, "checksum roundtrip");
+Check(Generator.ValidateChecksum(checksumCode, null, 0, 0, Generator.ChecksumSettings), "checksum validate");
+string enhancedCode = Generator.EncodeWithFeatures("enhanced-legacy", 42, null, 0, 0, Generator.EnhancedSettings);
+for (int i = 0; i + 1 < enhancedCode.Length; i++)
+{
+    Check(enhancedCode[i] != enhancedCode[i + 1], "enhanced adjacent characters");
+}
+Check(Generator.DecodeWithFeatures("enhanced-legacy", enhancedCode, null, 0, 0, Generator.EnhancedSettings) == 42, "enhanced decode");
+string structured = Generator.StructureSeed("0123456789abcdef", null, 0, 0, Generator.EnhancedSettings);
+Check(structured.Split('.').Length == 4, "structured fields");
+string seededCode = Generator.SeedEncode(structured, 42);
+Check(Generator.SeedDecode(structured, seededCode) == 42 && Generator.SeedValidate(structured, seededCode), "structured roundtrip");
+Check(Generator.InspectSeedJson(structured).Contains("enhanced"), "structured inspect");
+Ed25519KeyPair keys = Generator.Keygen();
+string signedSeed = Generator.SeedSign(structured, keys.PrivateKey, "cs-key");
+Check(signedSeed.Split('.').Length == 5, "signed fields");
+Check(Generator.SeedVerifyJson(signedSeed, keys.PublicKey).Contains("valid"), "signature valid");
+Check(Generator.SeedVerifyJson(signedSeed).Contains("signed_not_verified"), "signature unverified state");
+Check(Generator.SeedRemoveSignature(signedSeed) == structured, "remove signature");
+Check(Generator.SeedEncode(signedSeed, 42) == seededCode, "signing preserves IDs");
+
 Console.WriteLine($"csharp bindings: ok ({checkedSlots} golden slots)");

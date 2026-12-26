@@ -1,6 +1,6 @@
 [English](README.md) | 简体中文
 
-# handyid 跨语言绑定与产物
+# handyID 跨语言绑定与产物
 
 `handyid` 是一套便于人工识别的确定性标识符系统——为人类而非仅为机器设计的标识符。
 权威实现是仓库根目录下零依赖的 Go 包。本目录中的所有绑定都消费由同一份 Go 源码生成
@@ -194,7 +194,7 @@ handyid validate -seed 42 -code JaD3x
     </tr>
     <tr>
       <td align="center">C ABI 共享库</td>
-      <td align="center">CI 产物 <code>dist/c/&lt;os&gt;-&lt;arch&gt;/libhandyid.{dylib,so}</code> / <code>handyid.dll</code>；头文件 <code>bindings/c/handyid.h</code>（发布为 <code>dist/c/handyid.h</code>）</td>
+      <td align="center">CI 产物 <code>dist/c/&lt;os&gt;-&lt;arch&gt;/libhandyid.{dylib,so}</code> / <code>handyID.dll</code>；头文件 <code>bindings/c/handyid.h</code>（发布为 <code>dist/c/handyid.h</code>）</td>
       <td align="center">C、C++、Rust、Ruby FFI、LuaJIT、Python <code>ctypes</code> 及其他 FFI 调用方</td>
     </tr>
     <tr>
@@ -209,12 +209,12 @@ handyid validate -seed 42 -code JaD3x
     </tr>
     <tr>
       <td align="center">JavaScript/TypeScript WASM 桥接</td>
-      <td align="center"><code>dist/wasm/handyid-js.wasm</code> + <code>dist/wasm/wasm_exec.js</code> + <code>bindings/js/handyid.mjs</code> + <code>bindings/js/handyid.d.ts</code></td>
+      <td align="center"><code>dist/wasm/handyid-js.wasm</code> + <code>dist/wasm/wasm_exec.js</code> + <code>bindings/js/handyid.mjs</code> + <code>bindings/js/handyID.d.ts</code></td>
       <td align="center">Node.js 18+ ESM 及浏览器</td>
     </tr>
     <tr>
       <td align="center">TypeScript / npm 包</td>
-      <td align="center"><code>bindings/js/package.json</code> + <code>handyid.mjs</code> + <code>handyid.d.ts</code> + <code>README.md</code> + <code>README.zh-CN.md</code>；<code>scripts/package-js.sh</code> 暂存发布 tarball，并捆绑 <code>handyid-js.wasm</code> + <code>wasm_exec.js</code></td>
+      <td align="center"><code>bindings/js/package.json</code> + <code>handyid.mjs</code> + <code>handyID.d.ts</code> + <code>README.md</code> + <code>README.zh-CN.md</code>；<code>scripts/package-js.sh</code> 暂存发布 tarball，并捆绑 <code>handyid-js.wasm</code> + <code>wasm_exec.js</code></td>
       <td align="center">Node.js 18+ 及 TypeScript 用户</td>
     </tr>
     <tr>
@@ -229,12 +229,12 @@ handyid validate -seed 42 -code JaD3x
     </tr>
     <tr>
       <td align="center">Java 绑定</td>
-      <td align="center"><code>bindings/java/src/handyid/HandyID.java</code> + CI 构建的 <code>dist/java/handyid.jar</code></td>
+      <td align="center"><code>bindings/java/src/handyID/handyID.java</code> + CI 构建的 <code>dist/java/handyid.jar</code></td>
       <td align="center">JDK 22+（<code>java.lang.foreign</code>）</td>
     </tr>
     <tr>
       <td align="center">C# 绑定</td>
-      <td align="center"><code>bindings/csharp/src/HandyID.cs</code>（+ <code>HandyId.csproj</code>）</td>
+      <td align="center"><code>bindings/csharp/src/handyID.cs</code>（+ <code>handyID.csproj</code>）</td>
       <td align="center">.NET 6+（P/Invoke；测试使用 .NET 8 SDK）</td>
     </tr>
   </tbody>
@@ -873,17 +873,15 @@ API 概览：常量 `FormatVersion`、`MinLength`、`MaxLength`、`BaseAlphabet`
 `HandyIdException` 的消息中包含允许的字母表，与人工转录校验行为一致。
 
 C# 绑定直接从源码构建（`dist/` 中不包含预编译的 .NET 包）；运行时仍需要 C 共享库。
-本仓库不会在本地构建它；安装 .NET 8 SDK 后可运行其一致性测试（本地或在带 `dotnet`
-的 CI 任务中；库本身面向 .NET 6+）：
+安装 .NET 8 SDK 后可运行其一致性测试（库本身面向 .NET 6+）：
 
 ```bash
 HANDYID_LIBRARY="$PWD/dist/c/darwin-arm64/libhandyid.dylib" \
   dotnet run --project bindings/csharp/tests/HandyId.Tests.csproj -c Release
 ```
 
-`scripts/test-bindings.sh` 在 `dotnet` 可用时会自动运行该测试，否则会给出提示并跳过；
-CI 和发布工作流会安装 .NET 8 并运行它。该测试验证黄金测试向量、种子 `42` 示例、
-`TotalSlotsForAlphabet`、自定义字母表往返、非法字母表以及并发调用。
+该测试验证黄金测试向量、种子 `42` 示例、`TotalSlotsForAlphabet`、自定义字母表往返、
+非法字母表以及并发调用。
 
 ## C++ 绑定
 
@@ -1062,7 +1060,7 @@ go test -race -cover ./...
 - Java 测试（`bindings/java/test/HandyIDTest.java`，JDK 22+）；
 - C# 测试（`bindings/csharp/tests/HandyId.Tests.csproj`，.NET 8 SDK）。
 
-缺少的运行时会给出提示并跳过；任何失败的测试都会以非零状态退出。每个黄金向量一致性
+任何失败的测试都会以非零状态退出。每个黄金向量一致性
 测试都会加载同一份
 [`testdata/format_v1_vectors.json`](../testdata/format_v1_vectors.json)（其中 64 位槽位
 为十进制字符串，以避免 JavaScript 精度损失），因此任何语言出现不匹配都会违反冻结的
@@ -1097,3 +1095,7 @@ go test -race -cover ./...
   `CGO_ENABLED=1 go build -buildmode=c-shared -o ... ./cmd/cshared` 构建 C 共享库。
 - 只有在 `javac --release 22` 可用时才会构建 Java jar；C# 由使用方的 .NET SDK 从源码
   构建。两者在运行时仍需要对应的 C 共享库。
+
+## 可选功能（1.0.5）
+
+新增可选 features：checksum、Readability、候选纠错、本地 Profile、Structured Seed、两个 int64 拼装容量（128-bit 上限）以及可选 Ed25519 Structured Seed 签名。所有新 features 默认关闭；未显式开启时行为不变。具体接口见各语言指南，配置/格式/签名状态/容量/安全说明见 [可选功能文档](../docs/FEATURES.zh-CN.md)。

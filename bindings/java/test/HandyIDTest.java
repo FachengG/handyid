@@ -231,6 +231,47 @@ public final class HandyIDTest {
             pool.shutdownNow();
         }
 
+        // Optional features and Structured Seed smoke tests.
+        check(HandyID.capacityForOptions(null, 0, 0, "") == 4311578947360000L, "default capacity");
+        check(HandyID.capacityForOptions(null, 0, 0, HandyID.CHECKSUM_SETTINGS) == 215578947368000L,
+                "checksum capacity");
+        String checksumCode = HandyID.encodeWithFeatures("42", 42, null, 0, 0,
+                HandyID.CHECKSUM_SETTINGS);
+        check(checksumCode.length() == 4, "checksum code length");
+        check(HandyID.decodeWithFeatures("42", checksumCode, null, 0, 0,
+                HandyID.CHECKSUM_SETTINGS) == 42, "checksum decode");
+        check(HandyID.validCodeWithFeatures(checksumCode, null, 0, 0,
+                HandyID.CHECKSUM_SETTINGS), "checksum valid");
+        String enhancedCode = HandyID.encodeWithFeatures("enhanced-legacy", 42, null, 0, 0,
+                "{\"enhanced\":true}");
+        for (int i = 0; i + 1 < enhancedCode.length(); i++) {
+            check(enhancedCode.charAt(i) != enhancedCode.charAt(i + 1), "enhanced adjacent");
+        }
+        check(HandyID.decodeWithFeatures("enhanced-legacy", enhancedCode, null, 0, 0,
+                "{\"enhanced\":true}") == 42, "enhanced decode");
+        check(HandyID.validateChecksum(checksumCode, null, 0, 0,
+                HandyID.CHECKSUM_SETTINGS), "validate checksum");
+        String structured = HandyID.structureSeed("0123456789abcdef", null, 0, 0,
+                "{\"enhanced\":true}");
+        check(structured.split("\\.").length == 4, "structured seed fields");
+        String seededCode = HandyID.seedEncode(structured, 42);
+        check(HandyID.seedDecode(structured, seededCode) == 42, "structured decode");
+        check(HandyID.seedValidate(structured, seededCode), "structured validate");
+        check(HandyID.inspectSeedJSON(structured).contains("\"enhanced\""),
+                "structured inspect");
+
+        long[] cap128 = HandyID.capacityForOptions128(null, 0, 0, HandyID.ENHANCED_SETTINGS);
+        java.math.BigInteger capBig = java.math.BigInteger.valueOf(cap128[0]).shiftLeft(64)
+                .add(new java.math.BigInteger(Long.toUnsignedString(cap128[1])));
+        check(capBig.toString().equals("16024522975128986079"), "enhanced two-int64 capacity");
+        HandyID.Ed25519KeyPair keys = HandyID.keygen();
+        String signedSeed = HandyID.seedSign(structured, keys.privateKey(), "java-key");
+        check(signedSeed.split("\\.").length == 5, "signed seed fields");
+        check(HandyID.seedVerifyJSON(signedSeed, keys.publicKey()).contains("valid"), "signature valid");
+        check(HandyID.seedVerifyJSON(signedSeed).contains("signed_not_verified"), "signature unverified");
+        check(HandyID.seedRemoveSignature(signedSeed).equals(structured), "remove signature");
+        check(HandyID.seedEncode(signedSeed, 42).equals(seededCode), "signing preserves IDs");
+
         System.out.println("java bindings: ok (" + checkedSlots + " golden slots)");
     }
 

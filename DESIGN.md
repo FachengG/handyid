@@ -1,4 +1,4 @@
-# handyid design
+# handyID design
 
 ## Purpose and positioning
 
@@ -201,7 +201,7 @@ The alphabet is deliberately case-sensitive because mixed case is what allows a 
 20-character set after removing look-alikes. This has a human tradeoff: some uppercase
 and lowercase glyphs can still be confused when handwritten. The `K/k` pair was removed
 for that reason. The v1 alphabet is **frozen**; do not modify it in place. If real-usage
-testing shows that case sensitivity causes transcription errors, a future **format v2**
+testing shows that case sensitivity causes transcription errors, a future optional feature version
 could test a case-insensitive or uppercase-only alphabet with a documented migration,
 while keeping v1 decoding available for historical codes.
 
@@ -221,7 +221,7 @@ character; this is usability behavior, not a security control.
 
 Everything in this section describes the **defaults** unless marked otherwise: the default alphabet, 4..12 length bounds, 20-symbol capacity, and base-20 encoding are what you get with `New(seed)`; custom alphabets and (Go/CLI) custom length bounds are first-class supported configurations that recompute capacity and keep the same deterministic, reversible, collision-free properties. The algorithm (shuffle, Feistel rounds, inverse) and `FormatVersion` are fixed; seed and customization options must be persisted with stored IDs.
 
-Source of truth: [`handyid.go`](handyid.go). The following constants are frozen:
+Source of truth: public facade [`handyid.go`](handyid.go) and implementation [`internal/handyid/`](internal/handyid/). The following default constants are frozen:
 
 <table align="center">
   <thead>
@@ -580,8 +580,10 @@ so every binding can present the same manual-entry check.
 - **Wrong seed:** succeeds syntactically and returns a different slot, because every
   seed's shuffled alphabet is a permutation of the same configured characters. Seeds are
   namespaces, not error-detecting tags. Route codes by component prefix or context first.
-- **Tampering:** replacing any character with another allowed character always yields a
-  different slot (permutation property), not an error. Format v1 has no checksum.
+- **Tampering:** in the default Basic configuration (optional features disabled),
+  replacing any character with another allowed character always yields a different slot
+  (permutation property), not an error. The optional checksum feature (disabled by
+  default, or enabled by Enhanced) adds one check character and rejects mistyped codes.
 - **Whitespace:** `EncodeSlot` and `DecodeSlot` do not trim. `Normalize` trims surrounding
   Unicode whitespace only and preserves case. `Validator.ValidateInput` applies
   `Normalize` before validation and returns the normalized candidate even on failure.
@@ -897,7 +899,7 @@ forward and inverse, and width-segment encoding/decoding. The reference cross-ch
 the library across **odd and even widths** (4, 5, 6, 7, 8, 9, 10, 11, 12), segment
 boundaries, and seeded samples, confirming that the optimized Go code and the written
 specification agree on forward and inverse mappings. The reference is a verification aid,
-not part of the public API; Go tests in [`handyid_test.go`](handyid_test.go) and the external suite in [`tests/`](tests/) also
+not part of the public API; Go tests in [`internal/handyid/handyid_test.go`](internal/handyid/handyid_test.go) and the external suite in [`tests/`](tests/) also
 exercise every width and boundary directly.
 
 ### Golden vectors contract
@@ -1016,7 +1018,7 @@ Commands are documented in [`CONTRIBUTING.md`](CONTRIBUTING.md) and the
     </tr>
     <tr>
       <td align="center">CLI protocol, exit codes, precision</td>
-      <td align="center"><code>cmd/handyid/main_test.go</code> (<code>TestCLIEncodeDecodeValidate</code>, <code>TestCLILargeSlotsStayPreciseInSlotText</code>, <code>TestCLIAlphabetNormalizeVersionHelp</code>, <code>TestCLICustomAlphabet</code>, <code>TestCLIErrors</code>)</td>
+      <td align="center"><code>cmd/handyID/main_test.go</code> (<code>TestCLIEncodeDecodeValidate</code>, <code>TestCLILargeSlotsStayPreciseInSlotText</code>, <code>TestCLIAlphabetNormalizeVersionHelp</code>, <code>TestCLICustomAlphabet</code>, <code>TestCLIErrors</code>)</td>
     </tr>
     <tr>
       <td align="center">Cross-language parity</td>
@@ -1078,14 +1080,14 @@ Commands are documented in [`CONTRIBUTING.md`](CONTRIBUTING.md) and the
     </tr>
     <tr>
       <td align="center">C#</td>
-      <td align="center"><code>bindings/csharp/tests/HandyId.Tests.csproj</code></td>
+      <td align="center"><code>bindings/csharp/tests/handyID.Tests.csproj</code></td>
       <td align="center">.NET 6+ (tests via .NET 8 SDK); C shared library</td>
     </tr>
   </tbody>
 </table>
 
-`scripts/test-bindings.sh` runs every available runtime and skips missing ones with a
-notice; any failure exits non-zero. The CI workflow runs Go vet/tests, a short fuzz pass,
+`scripts/test-bindings.sh` runs the binding tests against the host C shared library; any
+failure exits non-zero. The CI workflow runs Go vet/tests, a short fuzz pass,
 the distribution build, Python/JavaScript/WASI/C checks, and a separate `linux-arm64`
 shared-library cross-build.
 
@@ -1153,10 +1155,12 @@ The public API is intentionally small and fail-closed:
   the seed is a namespace parameter, not a secret key. Keep the seed private if you do
   not want outsiders to generate or decode your codes, but do not rely on the algorithm
   for confidentiality.
-- **Not an integrity mechanism.** Format v1 has no checksum or check digit. Changing a
-  character to another allowed character maps to a different valid slot. Malformed
-  lengths and characters are rejected, but allowed-character tampering and wrong-seed
-  codes are not detected by decode. Use component context and domain lookup.
+- **Default Basic has no integrity check.** With all optional features disabled, format
+  v1 has no checksum; changing a character to another allowed character maps to a
+  different valid slot. The optional checksum feature detects accidental input errors but
+  is not authentication; undetected two-character errors, wrong-seed codes, and malicious
+  forgery are not prevented. Use component context, domain lookup, and optional Ed25519
+  for provenance if needed.
 - **Cross-seed isolation is contextual.** Component prefixes (`order_`, `device_`, …) or
   route context must select the owning generator/validator. The library does not
   interpret prefixes.
@@ -1196,22 +1200,19 @@ The public API is intentionally small and fail-closed:
 
 ## Future work
 
-These are ideas, not part of format v1:
+These are ideas not implemented in the current release:
 
-- **Optional checksum display layer.** Distinguish a **Raw ID** (the v1 code, unchanged)
-  from a **Display ID** (the v1 code plus a human-visible check suffix or grouping) for
-  printed labels. Such a layer would add typo detection without changing v1 codes or
-  reversibility; it must be designed as a separate presentation format so existing v1
-  values remain stable.
-- **v2 alphabet changes.** After real-usage testing, evaluate whether a case-folding
+- **Alphabet changes.** After real-usage testing, evaluate whether a case-folding
   or case-insensitive alphabet reduces transcription errors, and whether further glyph
   removals help. Any change requires a new format version and migration path.
 - **Additional presentation helpers.** Fixed grouping, label fonts, or QR rendering can
   be layered on top of the raw code without changing the format.
-- **Lengths beyond int64-safe bounds.** Format v1 rejects `MaxLength > 32` and any
-  alphabet/length combination where `halfMod^2` or the total capacity overflows `int64`,
-  with `ErrInvalidLength` or `ErrInvalidAlphabet`. Supporting larger ranges would need a
-  new format version or multi-word arithmetic.
+- **Lengths beyond the current two-int64 capacity limit.** Legacy format v1 APIs retain
+  their original int64 constraints (`MaxLength > 32` and overflow rejected with
+  `ErrInvalidLength`/`ErrInvalidAlphabet`). Optional-feature configurations use big-int
+  Feistel arithmetic with capacity capped at two int64 halves (`0..2^127-1`); values above
+  that return `ErrCapacityOverflow`. Larger ranges would require a documented wider
+  capacity representation.
 
 ## Test coverage map
 
@@ -1250,3 +1251,17 @@ its release date through the release date (for the 2026-12-25 release: Go 1.18�
 Python 3.8+, Node.js 18+, .NET 6+, C++17, JDK 22+ for the Java binding). Older versions
 are not tested or guaranteed; users who need them should build from source or adapt the
 binding themselves.
+
+---
+
+## 1.0.5 Optional Feature Extensions (single format V1)
+
+Version 1.0.5 keeps V1 as the only public encoding format and adds opt-in layers around it; existing V1 code paths, defaults, error behavior and golden vectors are untouched when features are disabled.
+
+- **Feature architecture**: `Options` gains `Checksum`, `Readability`, `CandidateCorrection`, and `Enhanced`; `featureOptionsEnabled` dispatches to the feature engine only when explicitly requested. Basic = zero Options. Enhanced expands to fixed checksum v1 + Readability (`max_consecutive_same=1`, `check_checksum_boundary=true`) with 4..16 total default lengths and rejects contradictory settings. Feature encoding uses big-int Feistel arithmetic; capacity is capped at two int64 halves (`0..2^127-1`) and exposed as `Int128` / `CapacityForOptions128`.
+- **Checksum**: fixed order-20 TASQ table (order 4 × order 5 product), length-bound initial state, seed-independent raw-alphabet symbol indexing, checksum character appended to data; total length includes the checksum.
+- **Readability**: finite-state DP / Aho-Corasick + constrained rank/unrank with affine permutation over valid ranks; compressed symmetric DP for occurrence limits without patterns/boundary; exact capacity from valid-string counts; checksum boundary optionally included.
+- **Corrections**: explicit distance-1 candidate enumeration + deterministic sort/dedup, validated against length, alphabet, checksum and readability.
+- **Structured Seeds**: `<master_hex32>.<HIDSEED1>.<config_b64url>.<sha256_hex>[.<ed25519_block>]`; canonical JSON config; explicit legacy vs structured detection by the identifier field; 128-bit Master Seed; HKDF-SHA-256 (RFC 5869) domain-separated encoding seed; SHA-256 over canonical core; legacy migration stores legacy material separately for exact reproduction; configuration consistency and unknown-field/version rejection.
+- **Ed25519 signature**: optional fifth block `ed25519:v1:<key_id_b64url>:<signature_b64url>` over domain separator `HandyID-StructuredSeed-Ed25519-v1` plus u32-length-prefixed algorithm/version/keyID/canonical 4-field core; explicit verification states; no changes to IDs/capacity; private keys never embedded.
+- **Bindings/CLI**: feature flags and `seed` subcommands; two-int64 capacity across C ABI and bindings.

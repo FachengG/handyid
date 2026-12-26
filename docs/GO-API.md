@@ -1,7 +1,7 @@
-# handyid Go API and usage guide
+# handyID Go API and usage guide
 
 Detailed Go API reference, format metadata, customization, validation rules, limitations,
-and security notes. The top-level [README](../README.md) is the overview; see
+and security notes. See
 [DESIGN.md](../DESIGN.md) for the algorithm specification and
 [bindings/README.md](../bindings/README.md) for other languages.
 
@@ -433,7 +433,7 @@ These are intentional, documented properties of format v1.
 - **Wrong seed is not detected.** Mixing seeds yields the wrong slot, not an error. Use
   component prefixes or route context. See the warning above. This is the single most
   important operational rule.
-- **No checksum or check digit in v1.** A code is a permutation, not an integrity tag.
+- **No checksum or check digit in default Basic v1.** A code is a permutation, not an integrity tag. The optional checksum feature (including Enhanced) adds one checksum character by explicit opt-in; see the 1.0.5 API section below.
   Replacing one character with another character from the allowed alphabet produces a
   different, valid slot rather than an error. Only invalid length, invalid characters,
   and wrong case are rejected. Do **not** change v1 to add a checksum; an optional future
@@ -452,7 +452,7 @@ These are intentional, documented properties of format v1.
   pairs are easy to confuse in handwriting. The historically difficult `K/k` pair was
   removed from the default alphabet; other mixed-case letters remain because they provide
   the 20-character capacity. The v1 alphabet is **frozen** — do not edit it. Revisit case
-  handling only in a future **format v2** after real-usage testing.
+  handling only in a future optional feature version after real-usage testing.
 - **Modulo bias in the shuffle.** The deterministic Fisher–Yates shuffle uses
   `next % (i+1)` on a 64-bit SHA-256 output, so swap indices have a slight statistical
   bias. This is accepted as a tradeoff. It does not affect the bijection, uniqueness,
@@ -490,7 +490,7 @@ These are intentional, documented properties of format v1.
   based on possession of a code; enforce authorization separately.
 - **SHA-256-derived parameters are for deterministic distribution, not secrecy.**
   Format v1 is not a MAC, signature, encryption scheme, or password hash.
-- **Wrong seed is not detected; no checksum is present.** A well-formed code from another
+- **Wrong seed is not detected; default Basic has no checksum.** The optional checksum feature detects accidental input mistakes only and does not validate the seed. A well-formed code from another
   seed, or with one allowed character changed, decodes to a different valid slot. Use
   component prefixes/route context and verify decoded slots against your entity store.
 - **Case is significant.** `Normalize` trims surrounding Unicode whitespace only; it
@@ -504,3 +504,98 @@ These are intentional, documented properties of format v1.
   calls.
 - Report security issues privately as described in [SECURITY.md](../SECURITY.md).
 
+
+---
+
+# 1.0.5 Optional Feature API (single format V1)
+
+All optional features are disabled by default. Existing V1 functions and golden vectors are unchanged. Implementation lives under `internal/handyid`; package `handyid` is the public facade.
+
+## Options and profiles
+
+```go
+type Options struct {
+    Alphabet, MinLength, MaxLength // original V1 options
+    Checksum *ChecksumOptions       // {Enabled bool; Version int}
+    Readability *ReadabilityOptions // {Enabled, MaxConsecutiveSame, MaxTotalOccurrencesPerCharacter, ForbiddenPatterns, CheckChecksumBoundary}
+    CandidateCorrection *FeatureToggle // non-encoding preference
+    Enhanced bool                   // fixed preset: checksum + no adjacent identical chars across entire ID, total length 4..16
+}
+
+func BasicOptions() Options    // zero Options (original V1)
+func EnhancedOptions() Options // Options{Enhanced: true}
+```
+
+`NewWithOptions`, `EncodeWithOptions`, `DecodeWithOptions`, `NewValidatorWithOptions`, `CapacityForOptions`, `CapacityForOptionsBig`, `CapacityForOptions128`, `ValidateCode`, `ValidateChecksum`, `SuggestCorrections`, `FormatV1`, and `Generator.Format()` include extended metadata (`ChecksumEnabled`, `ChecksumVersion`, `ChecksumWidth`, `ReadabilityEnabled`, `MaxConsecutiveSame`, `MaxTotalOccurrencesPerCharacter`, `ForbiddenPatternsCount`, `CheckChecksumBoundary`, `Enhanced`, `TotalSlotsText`). `Generator` adds `TotalSlots()`, `TotalSlotsBig()`, `EncodeSlotBig(*big.Int)`, `DecodeSlotBig(string)` (feature capacities may exceed int64).
+
+## Capacity (> int64)
+
+```go
+type Int128 struct { High, Low int64 }
+value = High*2^64 + uint64(Low) // non-negative; temporary limit 0..2^127-1
+func CapacityForOptions128(options Options) (Int128, error)
+```
+
+`Int128` helpers: `Big() *big.Int`, `String() string`, `FitsInt64()` (`High == 0 && Low >= 0`: single int64 suffices), `Int64()` (valid when `FitsInt64`). Larger capacities use two int64 halves; values above 2^127-1 return `ErrCapacityOverflow` (`capacity_overflow`). Values (default alphabet): V1 4..12 = `4311578947360000`; checksum 4..12 = `215578947368000`; checksum 4..16 = `34492631578947368000`; Enhanced 4..16 = `16024522975128986079`.
+
+## Validation / corrections
+
+```go
+func ValidateCode(code string, options Options) (FormatValidation, error)
+func ValidateChecksum(code string, options Options) (ChecksumValidation, error)
+func ParseFeatureSettingsJSON(settingsJSON string) (Options, error) // supports enhanced/checksum/readability JSON; empty = no features
+func SuggestCorrections(input string, options CorrectionOptions) (CorrectionResult, error)
+```
+
+`FormatValidation` fields: `Valid, Code, Data, Checksum, ChecksumOK, ReadabilityOK, Length, DataLength, ChecksumVersion`. `ChecksumValidation` fields: `Valid, Code, Data, Checksum, ChecksumOK, Length, DataLength, ChecksumVersion` (checksum-only; does not apply readability rules). `CorrectionOptions` embeds `Options` plus `ExpectedLength int`, `IncludeNonAdjacent bool`. Result fields: `Input`, `Status` (`VALID`, `NO_CANDIDATE`, `UNIQUE_CANDIDATE`, `MULTIPLE_CANDIDATES`, `INVALID_LENGTH`, `INVALID_CHARACTER`), `Candidates` (`Code`, `Operation` = substitution/adjacent_swap/non_adjacent_swap/insertion/deletion, positions, character), `Count`, `Unique`, `ChecksumValidated`.
+
+## Local profiles
+
+```go
+func LoadSeedProfiles(path string) (*ProfileStore, error)
+func LoadSeedProfilesReader(r io.Reader) (*ProfileStore, error)
+func ParseSeedProfiles(data []byte) (*ProfileStore, error)
+// ProfileStore methods: ActiveKeyID, Profiles, GetSeedProfile/GetProfileByKeyID,
+// EncodeWithKeyID(keyID, slot), DecodeWithKeyID(keyID, code),
+// DecodeWithFormatVersion(1, keyID, code), OptionsForProfile(keyID)
+```
+
+Profile JSON schema, permissions, errors and no-seed-logging rules are documented in [FEATURES.md](FEATURES.md).
+
+## Structured Seeds
+
+```go
+func StructureSeed(randomMaterial string, options Options) (*StructuredSeed, error) // 16 raw bytes or 32 lowercase hex
+func StructureSeedFromMasterSeed(masterSeed []byte, options Options) (*StructuredSeed, error)
+func GenerateStructuredSeed(options Options) (*StructuredSeed, error) // OS CSPRNG 16-byte Master Seed
+func GenerateStructuredSeedString(options Options) (string, error)
+func MigrateLegacySeed(legacySeed string, options Options) (*StructuredSeed, error)
+func ParseStructuredSeed(value string) (*StructuredSeed, error)
+func ImportStructuredSeed(serialized string) (*StructuredSeed, error)
+func ParseSeed(value string) (ParseResult, error) // Kind legacy|structured
+func IsStructuredSeed(value string) bool
+func CanonicalStructuredConfig(options Options) (StructuredSeedConfig, error)
+```
+
+`StructuredSeed` is immutable; methods: `String/Serialize`, `Verify`, `Generator`, `InspectJSON`, `MasterSeed`, `RandomPart`, `SeedValue`, `Configuration`, `Hash`, `Version`, `SpecialIdentifier`, `LegacySeedMaterialPresent`, `HasSignature`, `SignatureAlgorithm`, `SignatureVersion`, `SignatureKeyID`, `SignatureBytes`, plus signing/verification methods below. `Configuration()` returns a copy with `legacy_seed_material` masked (`LegacySeedMaterialPresent()` reports its presence without exposing the material). Layout: `<master_hex32>.<HIDSEED1>.<config_b64url>.<sha256_hex>[.<signature_block>]`. New seeds derive the V1 encoding seed via HKDF-SHA-256; migrated legacy seeds preserve original legacy material so legacy outputs reproduce exactly. Passing a Structured Seed string with `HIDSEED` identifier to `NewWithOptions/New/NewChecked/ValidateSeed` routes through structured parsing; explicit non-zero Options must canonically match embedded config or return `ErrStructuredSeedOptionsConflict`.
+
+## Optional Ed25519 signature
+
+```go
+func GenerateEd25519KeyPair() (ed25519.PublicKey, ed25519.PrivateKey, error)
+func EncodeEd25519PublicKey(ed25519.PublicKey) (string, error)
+func ParseEd25519PublicKey(string) (ed25519.PublicKey, error)
+func EncodeEd25519PrivateKey(ed25519.PrivateKey) (string, error) // security-sensitive
+func ParseEd25519PrivateKey(string) (ed25519.PrivateKey, error)
+func Ed25519KeyFingerprint(ed25519.PublicKey) (string, error)
+func (s *StructuredSeed) SignEd25519(privateKey ed25519.PrivateKey, keyID string) (*StructuredSeed, error)
+func (s *StructuredSeed) RemoveSignature() (*StructuredSeed, error)
+func (s *StructuredSeed) VerifySignature(publicKey ed25519.PublicKey) (SignatureVerification, error)
+func ParseAndVerifyStructuredSeed(value string, publicKey ed25519.PublicKey) (*StructuredSeed, SignatureVerification, error)
+```
+
+`SignatureVerification` fields: `State` (`SignatureVerificationState`), `Signed, Verified bool`, `Algorithm, Version, KeyID, Reason string`. Signature block (optional fifth field): `ed25519:v1:<key_id_b64url>:<signature_b64url>`; 64-byte RFC 8032 Ed25519 signature over domain-separated length-prefixed metadata + 4-field core. Verification states: `unsigned`, `signed_not_verified`, `valid`, `invalid` (plus parser errors `unsupported_signature_algorithm`, `unsupported_signature_version`, `malformed_signature_block`). Errors: `ErrSignatureVerificationFailed`, `ErrTrustedPublicKeyRequired`, `ErrInvalidPrivateKey`, `ErrInvalidPublicKey`, `ErrUnsupportedSignatureAlgorithm`, `ErrUnsupportedSignatureVersion`, `ErrMalformedSignatureBlock`. See [FEATURES.md](FEATURES.md) for canonical signing input and trust model.
+
+## Errors added in 1.0.5
+
+`ErrCapacityOverflow`, `ErrChecksumNotEnabled`, `ErrChecksumMismatch`, `ErrInvalidCharacter`, `ErrUnsupportedChecksumBase`, `ErrUnsupportedChecksumVersion`, `ErrUnknownFormatVersion`, `ErrProfileRequired`, `ErrUnknownKeyID`, `ErrInvalidProfile`, `ErrReadabilityViolation`, `ErrInvalidReadability`, `ErrReadabilityCapacity`, `ErrStructuredSeedOptionsConflict`, `ErrInvalidEnhancedProfile`, `ErrInvalidMasterSeed`, `ErrInvalidStructuredSeed`, `ErrUnsupportedSeedVersion`, `ErrUnsupportedEncodingAlgorithm`, `ErrStructuredSeedHashMismatch`, `ErrUnsupportedSeedConfigField`, plus Ed25519 errors above.
