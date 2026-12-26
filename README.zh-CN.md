@@ -1,9 +1,49 @@
 [English](README.md) | 简体中文
 
 <h1 align="center">handyID</h1>
-<p align="center"><strong>简短、无歧义、适合人工读写与抄录的短 ID。</strong></p>
 
-很多 ID 最终仍要经过人：**现场贴标的 IoT 设备**、农田地块与农机、外卖与配送小票、服装吊牌，以及户外巡检与维修记录。总有人要把它念出来、手写下来，或在手持终端上重新输入。**handyID 就是为减少这些场景里的人工抄录错误而设计的。**
+<p align="center">
+  <strong>简短、无歧义、便于人工识别的 ID，让人们阅读、书写、复制、<br/>
+  口述和重新录入时更少出错。</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/FachengG/handyid/actions/workflows/ci.yml"><img src="https://github.com/FachengG/handyid/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/FachengG/handyid/actions/workflows/release.yml"><img src="https://github.com/FachengG/handyid/actions/workflows/release.yml/badge.svg" alt="Release"></a>
+  <a href="https://pkg.go.dev/github.com/FachengG/handyid"><img src="https://pkg.go.dev/badge/github.com/FachengG/handyid.svg" alt="Go Reference"></a>
+  <a href="https://golangci-lint.run/"><img src="https://img.shields.io/badge/linted%20with-golangci--lint-2ba6cb" alt="Linted with golangci-lint"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/Go-1.18%20to%201.27%2B-00ADD8?logo=go&logoColor=white" alt="Go 1.18 to 1.27+">
+</p>
+
+> 许多标识符本是为机器设计的，却仍然要经过人之手：**现场贴标的物联网（IoT）设备**
+> 是主要应用场景，此外还有农田地块与设备、外卖及餐饮配送订单小票、服装标签，以及
+> 需要手抄的户外配送、维护和巡检记录等。最终总有人要阅读、书写、口述或重新录入
+> 这些 ID。**handyID 致力于减少这些环节中的人工转录错误。**
+
+`handyID` 是一套确定性、可逆的标识符系统——**为人类设计，而不仅仅是为机器设计的
+标识符**。编码默认从 4 个字符开始，使用专为清晰书写和口述而挑选的、无易混淆字形的
+字母表，并且无需数据库即可还原为原始槽位。字母表和长度范围都只是默认值，你可以自行
+定制。
+
+<table align="center">
+  <thead>
+    <tr>
+      <th align="center">顺序计数器</th>
+      <th align="center">随机大小写可能出现的例子</th>
+      <th align="center">handyID（种子 42）</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td align="center">1001</td><td align="center"><code>9gg9</code></td><td align="center"><code>HnJT</code></td></tr>
+    <tr><td align="center">1002</td><td align="center"><code>1l9g</code></td><td align="center"><code>j5T4</code></td></tr>
+    <tr><td align="center">1003</td><td align="center"><code>0O6b</code></td><td align="center"><code>aRar</code></td></tr>
+    <tr><td align="center">1004</td><td align="center"><code>KkCc</code></td><td align="center"><code>4eey</code></td></tr>
+  </tbody>
+</table>
+
+随机字符串可能包含易混淆字形和大小写字母对（`9gg9`、`1l9g`、`0O6b`、`KkCc`）；
+默认的 handyID 字母表经过挑选，确保这些**永远不会出现**。
 
 ## 为什么用 handyID
 

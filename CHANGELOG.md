@@ -2,7 +2,7 @@
 
 All notable changes to `handyid` are documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [1.0.5] - 2026-12-26
 

@@ -1,9 +1,52 @@
 English | [简体中文](README.zh-CN.md)
 
 <h1 align="center">handyID</h1>
-<p align="center"><strong>Short, unambiguous, human-friendly IDs people can read, write, recite, and retype with fewer mistakes.</strong></p>
 
-Many IDs still pass through humans: **IoT devices labeled in the field**, farm plots and equipment, takeaway and delivery tickets, clothing tags, and outdoor maintenance or inspection logs. Someone reads the ID aloud, writes it by hand, or types it into a handheld terminal. **handyID exists to reduce human transcription errors in those moments.**
+<p align="center">
+  <strong>Short, unambiguous, human-friendly IDs that people can read, write, copy,<br/>
+  dictate, and re-enter with fewer mistakes.</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/FachengG/handyid/actions/workflows/ci.yml"><img src="https://github.com/FachengG/handyid/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/FachengG/handyid/actions/workflows/release.yml"><img src="https://github.com/FachengG/handyid/actions/workflows/release.yml/badge.svg" alt="Release"></a>
+  <a href="https://pkg.go.dev/github.com/FachengG/handyid"><img src="https://pkg.go.dev/badge/github.com/FachengG/handyid.svg" alt="Go Reference"></a>
+  <a href="https://golangci-lint.run/"><img src="https://img.shields.io/badge/linted%20with-golangci--lint-2ba6cb" alt="Linted with golangci-lint"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/Go-1.18%20to%201.27%2B-00ADD8?logo=go&logoColor=white" alt="Go 1.18 to 1.27+">
+</p>
+
+> Many identifiers are designed for machines, but still pass through people: **IoT devices
+> labeled in the field** are a major use case, along with farm plots and equipment,
+> takeaway and food-delivery order tickets, clothing labels, and outdoor delivery,
+> maintenance, and inspection logs copied by hand. Someone
+> eventually reads, writes, dictates, or re-enters the ID. **handyID minimizes human
+> transcription error in those moments.**
+
+`handyID` is a deterministic, reversible identifier system — **identifiers designed for
+humans, not just machines**. A code starts at four characters (by default), uses a
+look-alike-free alphabet chosen for clear handwriting and speech, and maps back to its
+original slot without a database. Both the alphabet and the length bounds are defaults
+that you can customize.
+
+<table align="center">
+  <thead>
+    <tr>
+      <th align="center">Sequential counters</th>
+      <th align="center">Random mixed-case <em>could</em> be</th>
+      <th align="center">handyID (seed 42)</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td align="center">1001</td><td align="center"><code>9gg9</code></td><td align="center"><code>HnJT</code></td></tr>
+    <tr><td align="center">1002</td><td align="center"><code>1l9g</code></td><td align="center"><code>j5T4</code></td></tr>
+    <tr><td align="center">1003</td><td align="center"><code>0O6b</code></td><td align="center"><code>aRar</code></td></tr>
+    <tr><td align="center">1004</td><td align="center"><code>KkCc</code></td><td align="center"><code>4eey</code></td></tr>
+  </tbody>
+</table>
+
+Random strings may contain look-alike glyphs and case pairs (`9gg9`, `1l9g`, `0O6b`,
+`KkCc`); the default handyID alphabet is chosen so those **never appear**.
 
 ## Why handyID
 
