@@ -19,7 +19,9 @@ FORMAT_FACTS = (
     "handyid format v1\n"
     "Default alphabet: 3457DFHJPRTaefhjnrty (20 chars, case-sensitive)\n"
     "Default code length: 4..12; custom alphabets and length bounds are supported.\n"
-    "Docs: https://github.com/FachengG/handyid\n"
+    "Optional features (off by default): checksum/Enhanced, readability, corrections,\n"
+    "local profiles, Structured Seeds, and optional Ed25519 signatures.\n"
+    "Docs: https://github.com/FachengG/handyid/blob/main/docs/FEATURES.md\n"
 )
 
 
@@ -86,8 +88,9 @@ def main() -> None:
             (f"{stem}/README.txt", readme_bytes(
                 f"handyid CLI {version} ({platform})",
                 f"Run ./{binary.name} encode -seed 42 -slot 1\n"
-                "Subcommands: encode, decode, validate, alphabet, normalize, version.\n"
-                "Flags: -alphabet, -min-length, -max-length, -trim.",
+                "Subcommands: encode, decode, validate, suggest-corrections, seed, alphabet, normalize, version.\n"
+                "Optional flags: -enhanced, -checksum, -readability, -structured-seed, -profile-file/-key-id, -signature-public-key.\n"
+                "Basic flag subset: -alphabet, -min-length, -max-length, -trim.",
             )),
             (f"{stem}/README.md", repo_doc("bindings/cli/README.md",
                 f"handyid CLI {version} ({platform})", "See README.txt for quick usage.")),
@@ -284,6 +287,7 @@ def main() -> None:
         f"name: handyid\nformat_version: 1\nversion: {version}\n"
         "base_alphabet: 3457DFHJPRTaefhjnrty\n"
         "default_length: 4..12\n"
+        "optional_features: checksum, readability, corrections, profiles, structured-seed, ed25519 (off by default)\n"
         "packages: cli, c, java, js-wasm, wasi, python, npm (each in its own zip)\n",
         encoding="utf-8",
     )

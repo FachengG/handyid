@@ -36,12 +36,11 @@ required**, **no runtime dependencies**, and **TypeScript types included**.
 > delivery, maintenance, or inspection logs often rely on handwritten or copied IDs.
 > `handyid` minimizes human transcription error in these moments.
 
-## Pain points, needs, and practice
+## Why handyID
 
-Have you ever copied a unique ID by hand? Was it easy to read? Was it too long? Was it
-easy to copy or read wrong?
+Identifiers frequently pass through human hands: labels, delivery tickets, equipment plates, and inspection logs are copied, dictated, and retyped. A single misread or transposed character can direct staff to the wrong device, order, or record.
 
-### Pain points
+### Why we need it
 
 - **Handwritten and spoken IDs fail.** Device labels, farm records, takeaway tickets,
   clothing labels, delivery slips, and inspection logs are copied by people;
@@ -53,7 +52,7 @@ easy to copy or read wrong?
 - **Front-end/back-end drift.** Reimplementing ID logic in JavaScript while the backend
   uses Go (or another language) produces codes that do not validate across components.
 
-### Needs
+### Requirements
 
 - Short (4-character default), unambiguous, case-sensitive codes that are safe to print,
   dictate, and type.
@@ -64,7 +63,7 @@ easy to copy or read wrong?
   the allowed alphabet and length range.
 - Custom alphabets and length bounds (`1..32`, int64-safe) persisted with stored IDs.
 
-### Practice
+### Recommended practice
 
 - **Provisioning/labeling:** encode the slot with the component seed, print the code, and
   store the slot + seed + alphabet + length bounds.
@@ -156,6 +155,50 @@ const handyid = await loadHandyID({
 ```
 
 Only one initialized WASM instance is cached per ES module instance.
+
+## Features
+
+The core format is deterministic format v1 identifiers; the optional features below are disabled by default:
+
+Enhanced mode: `handyid.encodeWithFeatures(seed, slot, undefined, { enhanced: true })`.
+
+### Feature examples
+
+```js
+import { loadHandyID } from "handyid";
+
+const handyid = await loadHandyID();
+const seed = "use-a-high-entropy-seed";
+const code = handyid.encodeWithFeatures(seed, 1n, undefined, { enhanced: true });
+if (handyid.decodeWithFeatures(seed, code, undefined, { enhanced: true }) !== 1n) {
+  throw new Error("round-trip failed");
+}
+if (handyid.suggestCorrections(code, undefined, { enhanced: true }).status !== "VALID") {
+  throw new Error("expected valid code");
+}
+const keys = handyid.seedKeygen();
+const structured = handyid.structureSeed("0123456789abcdef", undefined, { enhanced: true });
+const signed = handyid.seedSign(structured, keys.private_key, "device-key");
+if (handyid.seedVerify(signed, keys.public_key).state !== "valid") {
+  throw new Error("signature verification failed");
+}
+if (handyid.seedDecode(signed, handyid.seedEncode(signed, 42n)) !== 42n) {
+  throw new Error("structured seed recovery failed");
+}
+```
+
+Complete API documentation (GitHub): https://github.com/FachengG/handyid/blob/main/bindings/js/README.md
+
+The following optional features are disabled by default:
+
+- `encodeWithFeatures(seed, slot, alphabet, options)`, `decodeWithFeatures(seed, code, alphabet, options)`, `alphabetWithFeatures(...)`, `capacityForOptions(alphabet, options)` (returns `BigInt`; >int64 capacity uses two-int64 assembly)
+- `validateCode`, `validCode`, `validateChecksum`, `suggestCorrections(input, alphabet, options)` (explicit, returns all candidates)
+- `options`: `{ enhanced, checksum, checksumVersion, readability, maxConsecutiveSame, maxOccurrences, forbiddenPatterns, checkChecksumBoundary, expectedLength, includeNonAdjacent }`
+- Profiles: `profileActiveKeyID(path)`, `profileEncode(path, keyID, slot)`, `profileDecode(path, keyID, formatVersion, code)`
+- Structured Seeds: `structureSeed(master, alphabet, options)`, `generateSeed(alphabet, options)`, `migrateLegacySeed(legacy, alphabet, options)`, `inspectSeed(value)`, `seedEncode`, `seedDecode`, `seedValidate`
+- Optional Ed25519: `seedKeygen()`, `seedSign(seed, privateKey, keyID)`, `seedVerify(seed, publicKey)` returning explicit states, `seedRemoveSignature(seed)`
+
+Full details: [Optional Features](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.md).
 
 ## API
 
@@ -477,7 +520,6 @@ for (const run of errorCases) {
 }
 ```
 
-
 ## Links
 
 - Repository and full docs: https://github.com/FachengG/handyid
@@ -489,16 +531,3 @@ for (const run of errorCases) {
 ## License
 
 MIT License. Copyright (c) 2026 Facheng Guo.
-
-## Optional features (1.0.5, off by default)
-
-New features added by `loadHandyID()` (all off by default; behavior unchanged unless enabled):
-
-- `encodeWithFeatures(seed, slot, alphabet, options)`, `decodeWithFeatures(seed, code, alphabet, options)`, `alphabetWithFeatures(...)`, `capacityForOptions(alphabet, options)` (returns `BigInt`; >int64 capacity uses two-int64 assembly)
-- `validateCode`, `validCode`, `validateChecksum`, `suggestCorrections(input, alphabet, options)` (explicit, returns all candidates)
-- `options`: `{ enhanced, checksum, checksumVersion, readability, maxConsecutiveSame, maxOccurrences, forbiddenPatterns, checkChecksumBoundary, expectedLength, includeNonAdjacent }`
-- Profiles: `profileActiveKeyID(path)`, `profileEncode(path, keyID, slot)`, `profileDecode(path, keyID, formatVersion, code)`
-- Structured Seeds: `structureSeed(master, alphabet, options)`, `generateSeed(alphabet, options)`, `migrateLegacySeed(legacy, alphabet, options)`, `inspectSeed(value)`, `seedEncode`, `seedDecode`, `seedValidate`
-- Optional Ed25519: `seedKeygen()`, `seedSign(seed, privateKey, keyID)`, `seedVerify(seed, publicKey)` returning explicit states, `seedRemoveSignature(seed)`
-
-Full details: [Optional Features](../../docs/FEATURES.md).

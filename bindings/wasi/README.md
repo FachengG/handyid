@@ -18,12 +18,11 @@ runtime randomness. No WASI runtime is bundled: provide your own preferred runti
 > delivery, maintenance, or inspection logs often rely on handwritten or copied IDs.
 > `handyid` minimizes human transcription error in these moments.
 
-## Pain points, needs, and practice
+## Why handyID
 
-Have you ever copied a unique ID by hand? Was it easy to read? Was it too long? Was it
-easy to copy or read wrong?
+Identifiers frequently pass through human hands: labels, delivery tickets, equipment plates, and inspection logs are copied, dictated, and retyped. A single misread or transposed character can direct staff to the wrong device, order, or record.
 
-### Pain points
+### Why we need it
 
 - **Handwritten field IDs are error-prone.** IoT labels, farm records, takeaway tickets,
   clothing labels, delivery slips, and inspection logs are copied by people;
@@ -35,7 +34,7 @@ easy to copy or read wrong?
 - **Cross-platform drift.** Reimplementing ID logic per host produces incompatible
   encodings.
 
-### Needs
+### Requirements
 
 - Short (4-character default), unambiguous, case-sensitive codes.
 - Deterministic, collision-free, reversible code ↔ slot mapping with no database.
@@ -44,7 +43,7 @@ easy to copy or read wrong?
 - Validation errors that report the allowed alphabet and length range for manual entry.
 - Custom alphabets and length bounds (`1..32`, int64-safe) persisted with stored IDs.
 
-### Practice
+### Recommended practice
 
 - **Provisioning/labeling:** encode the slot with the component seed, print the code, and
   store the slot + seed + alphabet + length bounds.
@@ -142,7 +141,7 @@ wasmtime handyid-wasi.wasm decode -seed 42 -code 4R -min-length 2 -max-length 4
 # {"code":"4R","ok":true,"slot":1,"slot_text":"1"}
 
 wasmtime handyid-wasi.wasm version
-# {"build_version":"v1.0.5","format_version":1,"go_version":"go1.27.x","name":"handyid"}
+# {"build_version":"v1.0.6","format_version":1,"go_version":"go1.27.x","name":"handyid"}
 ```
 
 ### Errors and exit codes
@@ -170,6 +169,34 @@ A wrong seed is not detected: a well-formed code from another seed decodes to a 
 slot. Route codes by component context and persist seed + alphabet + length bounds with
 stored IDs.
 
+### Optional features (off by default)
+
+Enhanced mode: `handyid-wasi.wasm encode -seed SEED -slot 1 -enhanced`.
+
+### Feature examples
+
+```bash
+WASM=handyid-wasi.wasm
+
+# Enhanced mode: checksum + no adjacent identical characters across the whole ID
+wasmtime "$WASM" encode -seed "$SEED" -slot 1 -enhanced
+wasmtime "$WASM" decode -seed "$SEED" -code "$CODE" -enhanced
+
+# Suggestions (explicit, never modifies input)
+wasmtime "$WASM" suggest-corrections -code "$CODE" -enhanced
+
+# Structured Seed + optional Ed25519 signature
+wasmtime "$WASM" seed generate -seed 0123456789abcdef -enhanced
+wasmtime "$WASM" seed keygen
+wasmtime "$WASM" seed sign -seed "$STRUCTURED" -private-key "$PRIVATE" -key-id device-key
+wasmtime "$WASM" seed verify -seed "$SIGNED" -public-key "$PUBLIC"
+```
+
+Complete API documentation (GitHub): https://github.com/FachengG/handyid/blob/main/bindings/wasi/README.md
+
+The WASI CLI is built from the same `cmd/handyid` source and adds the same feature flags and `seed` / `suggest-corrections` subcommands described in the CLI guide and [Optional Features](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.md). Optional features are disabled by default; behavior is unchanged unless enabled.
+
+
 ## Links
 
 - Repository and full docs: https://github.com/FachengG/handyid
@@ -180,7 +207,3 @@ stored IDs.
 ## License
 
 MIT License. Copyright (c) 2026 Facheng Guo.
-
-## Optional features and Structured Seeds (1.0.5, off by default)
-
-The WASI CLI is built from the same `cmd/handyid` source and adds the same feature flags and `seed` / `suggest-corrections` subcommands described in the CLI guide and [Optional Features](../../docs/FEATURES.md). All new features are off by default; behavior is unchanged unless enabled.

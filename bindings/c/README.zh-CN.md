@@ -16,11 +16,11 @@ C 共享库内嵌 **Go 编译的原生核心**：Feistel 置换、SHA-256 字母
 > 农田地块与设备、服装标签，以及户外配送、维护或巡检记录，往往依赖手写或转抄的 ID。
 > `handyid` 致力于减少这些环节中的人工转录错误。
 
-## 痛点、需求与实践
+## 为什么需要 handyID
 
-你抄写过唯一 ID 吗？它们好读吗？是不是太长了？容易抄错/读错？
+标识符经常需要经过人工环节：标签、订单小票、设备铭牌与巡检记录需要抄写、口述和重新录入。一个字符看错或写反，就可能导致人员访问错误的设备、订单或记录。
 
-### 痛点
+### 为什么需要它
 
 - **现场标签容易看错。** 物联网设备标签、农场设备、外卖小票、服装标签以及配送或巡检单
   都需要人工书写、朗读和重新录入；`0/O`、`1/I/l`、`2/Z`、`6/G`、`8/B`、`9/g` 和
@@ -32,7 +32,7 @@ C 共享库内嵌 **Go 编译的原生核心**：Feistel 置换、SHA-256 字母
 - **反馈不清晰。** 如果没有允许的字母表和长度范围，工作人员无法判断是看错了编码，
   还是编码本身无效。
 
-### 需求
+### 需求场景场景
 
 - 简短（默认 4 个字符）、无歧义、区分大小写的编码，能清晰打印在标签和小票上。
 - 确定性、无冲突、可逆的编码/解码，无运行时依赖，库也不做动态内存分配。
@@ -40,7 +40,7 @@ C 共享库内嵌 **Go 编译的原生核心**：Feistel 置换、SHA-256 字母
   FFI 调用方使用），返回状态码以及用于手工录入提示的已配置字母表。
 - 自定义字母表和长度范围（`1..32`，int64 安全），并与存储的 ID 一起持久化。
 
-### 实践
+### 实践建议建议
 
 - **开局/贴标：** 使用组件的种子对槽位编码，打印编码，并保存槽位 + 种子 + 字母表 +
   长度范围。
@@ -125,6 +125,40 @@ int main(void) {
 - **无状态且跨语言兼容**——已通过冻结的黄金测试向量
   （`testdata/format_v1_vectors.json`）验证，与 Go、Python、JS/TS、Java、C#、C++、CLI
   和 WASI 共享同一格式。
+
+### 可选功能（默认关闭）
+
+Enhanced 模式：`handyid_encode_with_features(seed, NULL, 0, 0, "{\"enhanced\":true}", slot, out, out_len)`。
+
+### 功能示例
+
+```c
+char code[64];
+if (handyid_encode_with_features("use-a-high-entropy-seed", NULL, 0, 0,
+                                 "{\"enhanced\":true}", 1, code, sizeof(code)) != HANDYID_OK) {
+    return 1;
+}
+long long slot = 0;
+if (handyid_decode_with_features("use-a-high-entropy-seed", NULL, 0, 0,
+                                 "{\"enhanced\":true}", code, &slot) != HANDYID_OK || slot != 1) {
+    return 1;
+}
+char structured[1024], pub[128], priv[128], signed_seed[2048], verify_json[2048];
+if (handyid_seed_structure("0123456789abcdef", NULL, 0, 0, "{\"enhanced\":true}",
+                           structured, sizeof(structured)) != HANDYID_OK ||
+    handyid_seed_keygen(pub, sizeof(pub), priv, sizeof(priv)) != HANDYID_OK ||
+    handyid_seed_sign(structured, priv, "device-key", signed_seed, sizeof(signed_seed)) != HANDYID_OK ||
+    handyid_seed_verify_json(signed_seed, pub, verify_json, sizeof(verify_json)) != HANDYID_OK) {
+    return 1;
+}
+```
+
+完整 API 文档（GitHub）：https://github.com/FachengG/handyid/blob/main/bindings/c/README.zh-CN.md
+
+C ABI 以下可选功能默认关闭： `handyid_capacity_for_options`、`handyid_capacity_for_options_128`（超过 int64 时用 high/low 两个 int64 拼装）、`handyid_shuffled_alphabet_with_features`、`handyid_encode_with_features`、`handyid_decode_with_features`、`handyid_validate_code_with_features`、`handyid_validate_checksum`、`handyid_suggest_corrections_json`、Profile 函数、Structured Seed 函数以及可选 Ed25519 函数（keygen/sign/verify_json/remove_signature）。
+
+功能配置通过 JSON 传入，如 `{"enhanced":true}` 或 `{"checksum":{"enabled":true,"version":1}}`；空/NULL 表示全部关闭，行为与原 V1 完全一致。详见 [handyid.h](handyid.h) 与 [可选功能文档](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.zh-CN.md)。
+
 
 ## API 概览
 
@@ -332,7 +366,6 @@ int main(void) {
 }
 ```
 
-
 ## 链接
 
 - 仓库与完整文档：https://github.com/FachengG/handyid
@@ -343,9 +376,3 @@ int main(void) {
 ## 许可证
 
 MIT 许可证。版权所有 (c) 2026 Facheng Guo。
-
-## 可选功能与 Structured Seed（1.0.5，默认全部关闭）
-
-C ABI 新增 features（默认全部关闭；未开启时行为不变）： `handyid_capacity_for_options`、`handyid_capacity_for_options_128`（超过 int64 时用 high/low 两个 int64 拼装）、`handyid_shuffled_alphabet_with_features`、`handyid_encode_with_features`、`handyid_decode_with_features`、`handyid_validate_code_with_features`、`handyid_validate_checksum`、`handyid_suggest_corrections_json`、Profile 函数、Structured Seed 函数以及可选 Ed25519 函数（keygen/sign/verify_json/remove_signature）。
-
-功能配置通过 JSON 传入，如 `{"enhanced":true}` 或 `{"checksum":{"enabled":true,"version":1}}`；空/NULL 表示全部关闭，行为与原 V1 完全一致。详见 [handyid.h](handyid.h) 与 [可选功能文档](../../docs/FEATURES.zh-CN.md)。

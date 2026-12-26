@@ -13,11 +13,11 @@
 > 农田地块与设备、服装标签，以及户外配送、维护或巡检记录，往往依赖手写或转抄的 ID。
 > `handyid` 致力于减少这些环节中的人工转录错误。
 
-## 痛点、需求与实践
+## 为什么需要 handyID
 
-你抄写过唯一 ID 吗？它们好读吗？是不是太长了？容易抄错/读错？
+标识符经常需要经过人工环节：标签、订单小票、设备铭牌与巡检记录需要抄写、口述和重新录入。一个字符看错或写反，就可能导致人员访问错误的设备、订单或记录。
 
-### 痛点
+### 为什么需要它
 
 - **手写 ID 容易看错。** 物联网设备标签、农场设备、外卖小票、服装标签以及配送/巡检单上的
   ID 需要人工转抄和重新录入；`0/O`、`1/I/l`、`2/Z`、`6/G`、`8/B`、`9/g` 以及 `K/k`
@@ -27,7 +27,7 @@
   某个 ID。
 - **不同团队重复实现逻辑。** C++ 和后端服务各自重新实现 ID 编码，导致两侧结果不一致。
 
-### 需求
+### 需求场景场景
 
 - 简短（默认 4 个字符）、无歧义、区分大小写的编码，打印清晰。
 - 无需数据库的确定性、无冲突、可逆的编码 ↔ 槽位映射。
@@ -36,7 +36,7 @@
 - 自定义字母表和长度范围（`1..32`，int64 安全），与存储的 ID 一起持久化，并在所有
   其他语言绑定间共享。
 
-### 实践
+### 实践建议建议
 
 - **开局/贴标：** 使用组件种子对槽位编码，打印编码，并持久化保存槽位 + 种子 +
   字母表 + 长度范围。
@@ -120,6 +120,33 @@ int main() {
   依赖。
 - **跨语言黄金测试向量**——与 Go、Python、JS/TS、Java、C#、C、CLI 和 WASI 遵循相同的
   格式约定。
+
+### 可选功能（默认关闭）
+
+Enhanced 模式：`handyid::encodeWithFeatures(seed, slot, {}, 0, 0, "{\"enhanced\":true}")`。
+
+### 功能示例
+
+```cpp
+handyid::FeatureGenerator g("use-a-high-entropy-seed", "", 0, 0, "{\"enhanced\":true}");
+const std::string code = g.encode(1);
+if (g.decode(code) != 1 || !g.valid(code)) {
+    throw std::runtime_error("round-trip failed");
+}
+const std::string structured =
+    handyid::structureSeed("0123456789abcdef", "", 0, 0, "{\"enhanced\":true}");
+const handyid::Ed25519KeyPair keys = handyid::ed25519Keygen();
+const std::string signed_seed = handyid::seedSign(structured, keys.privateKey, "device-key");
+if (handyid::seedVerifyJson(signed_seed, keys.publicKey).find("\"valid\"") == std::string::npos ||
+    handyid::seedDecode(signed_seed, handyid::seedEncode(signed_seed, 42)) != 42) {
+    throw std::runtime_error("structured seed or signature failed");
+}
+```
+
+完整 API 文档（GitHub）：https://github.com/FachengG/handyid/blob/main/bindings/cpp/README.zh-CN.md
+
+`handyid.hpp` 以下可选功能默认关闭： `FeatureGenerator`、`capacityForOptions`、`capacityForOptions128`、`encodeWithFeatures`、`decodeWithFeatures`、`validCodeWithFeatures`、`validateChecksum`、`suggestCorrectionsJson`、Profile、Structured Seed（`structureSeed`、`generateSeed`、`migrateLegacySeed`、`inspectSeedJson`、`seedEncode`、`seedDecode`、`seedValidate`）以及可选 Ed25519（`ed25519Keygen`、`seedSign`、`seedVerifyJson`、`seedRemoveSignature`）。功能 JSON 如 `{"enhanced":true}`。详见 [可选功能文档](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.zh-CN.md)。
+
 
 ## API 概览
 
@@ -271,7 +298,6 @@ int main() {
 }
 ```
 
-
 ## 链接
 
 - 仓库与完整文档：https://github.com/FachengG/handyid
@@ -282,7 +308,3 @@ int main() {
 ## 许可证
 
 MIT 许可证。版权所有 (c) 2026 Facheng Guo。
-
-## 可选功能与 Structured Seed（1.0.5，默认全部关闭）
-
-`handyid.hpp` 新增 features（默认全部关闭；未开启时行为不变）： `FeatureGenerator`、`capacityForOptions`、`capacityForOptions128`、`encodeWithFeatures`、`decodeWithFeatures`、`validCodeWithFeatures`、`validateChecksum`、`suggestCorrectionsJson`、Profile、Structured Seed（`structureSeed`、`generateSeed`、`migrateLegacySeed`、`inspectSeedJson`、`seedEncode`、`seedDecode`、`seedValidate`）以及可选 Ed25519（`ed25519Keygen`、`seedSign`、`seedVerifyJson`、`seedRemoveSignature`）。功能 JSON 如 `{"enhanced":true}`。详见 [可选功能文档](../../docs/FEATURES.zh-CN.md)。

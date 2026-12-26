@@ -12,11 +12,11 @@
 > 农田地块与设备、服装标签，以及户外配送、维护或巡检记录，往往依赖手写或转抄的 ID。
 > `handyid` 致力于减少这些环节中的人工转录错误。
 
-## 痛点、需求与实践
+## 为什么需要 handyID
 
-你抄写过唯一 ID 吗？它们好读吗？是不是太长了？容易抄错/读错？
+标识符经常需要经过人工环节：标签、订单小票、设备铭牌与巡检记录需要抄写、口述和重新录入。一个字符看错或写反，就可能导致人员访问错误的设备、订单或记录。
 
-### 痛点
+### 为什么需要它
 
 - **手写 ID 容易看错。** 物联网标签、外卖小票、农场设备、服装标签以及配送或巡检单上
   的 ID 需要人工转抄；`0/O`、`1/I/l`、`2/Z`、`6/G`、`8/B`、`9/g` 以及 `K/k` 等
@@ -27,7 +27,7 @@
 - **多语言运维环境。** Shell 脚本、遗留工具和不同语言的服务需要统一的格式，又不希望
   到处引入语言绑定。
 
-### 需求
+### 需求场景场景
 
 - 简短（默认 4 个字符）、无歧义、区分大小写的编码。
 - 无需数据库的确定性、无冲突、可逆的编码 ↔ 槽位映射。
@@ -35,7 +35,7 @@
 - 校验时去除首尾空白、保留大小写，并报告允许的字母表和长度范围。
 - 自定义字母表和长度范围（`1..32`，int64 安全），与存储的 ID 一起持久化。
 
-### 实践
+### 实践建议建议
 
 - **开局/贴标：** 使用组件种子对槽位编码，打印编码，并保存槽位 + 种子 + 字母表 +
   长度范围。
@@ -113,7 +113,7 @@ handyid normalize -code ' 57DF '
 # {"code":"57DF","ok":true}
 
 handyid version
-# {"build_version":"v1.0.5","format_version":1,"go_version":"go1.27.x","name":"handyid"}
+# {"build_version":"v1.0.6","format_version":1,"go_version":"go1.27.x","name":"handyid"}
 ```
 
 自定义字母表和长度范围的用法与 Go API 相同：
@@ -167,6 +167,34 @@ handyid encode -seed 42 -slot 1 -min-length 5 -max-length 3
 错误的种子不会被检测出来：另一个种子的格式合法编码会解码为不同的槽位。请按组件上下文
 路由编码，并将种子 + 字母表 + 长度范围与存储的 ID 一起持久化。
 
+### 可选功能（默认关闭）
+
+Enhanced 模式：`handyid encode -seed SEED -slot 1 -enhanced`。
+
+### 功能示例
+
+```bash
+# Enhanced mode: checksum + no adjacent identical characters across the whole ID
+handyid encode -seed "$SEED" -slot 1 -enhanced
+handyid decode -seed "$SEED" -code "$CODE" -enhanced
+
+# Suggestions (explicit, never modifies input)
+handyid suggest-corrections -code "$CODE" -enhanced
+
+# Structured Seed + optional Ed25519 signature
+handyid seed generate -seed 0123456789abcdef -enhanced
+handyid seed keygen
+handyid seed sign -seed "$STRUCTURED" -private-key "$PRIVATE" -key-id device-key
+handyid seed verify -seed "$SIGNED" -public-key "$PUBLIC"
+```
+
+完整 API 文档（GitHub）：https://github.com/FachengG/handyid/blob/main/bindings/cli/README.zh-CN.md
+
+以下可选功能默认关闭：`-checksum`、`-checksum-version`、`-enhanced`、`-readability`、`-max-consecutive-same`、`-max-occurrences`、`-forbidden-pattern`、`-check-checksum-boundary`、`-structured-seed`、`-profile-file`、`-key-id`、`-signature-public-key`、`-allow-unverified-signature`。
+
+其他命令：`suggest-corrections`、`seed generate|migrate|inspect|keygen|sign|verify|remove-signature`。启用 checksum 时长度参数表示包含校验位的最终总长度。详见 [可选功能文档](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.zh-CN.md)。
+
+
 ## 链接
 
 - 仓库与完整文档：https://github.com/FachengG/handyid
@@ -176,9 +204,3 @@ handyid encode -seed 42 -slot 1 -min-length 5 -max-length 3
 ## 许可证
 
 MIT 许可证。版权所有 (c) 2026 Facheng Guo。
-
-## 可选功能与 Structured Seed（1.0.5，默认全部关闭）
-
-通过参数新增 features（默认全部关闭；未开启时行为不变）：`-checksum`、`-checksum-version`、`-enhanced`、`-readability`、`-max-consecutive-same`、`-max-occurrences`、`-forbidden-pattern`、`-check-checksum-boundary`、`-structured-seed`、`-profile-file`、`-key-id`、`-signature-public-key`、`-allow-unverified-signature`。
-
-新增命令：`suggest-corrections`、`seed generate|migrate|inspect|keygen|sign|verify|remove-signature`。启用 checksum 时长度参数表示包含校验位的最终总长度。详见 [可选功能文档](../../docs/FEATURES.zh-CN.md)。

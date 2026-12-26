@@ -20,12 +20,11 @@ libraries** and no Go toolchain needed at runtime.
 > delivery, maintenance, or inspection logs often rely on handwritten or copied IDs.
 > `handyid` minimizes human transcription error in these moments.
 
-## Pain points, needs, and practice
+## Why handyID
 
-Have you ever copied a unique ID by hand? Was it easy to read? Was it too long? Was it
-easy to copy or read wrong?
+Identifiers frequently pass through human hands: labels, delivery tickets, equipment plates, and inspection logs are copied, dictated, and retyped. A single misread or transposed character can direct staff to the wrong device, order, or record.
 
-### Pain points
+### Why we need it
 
 - **Handwritten field IDs are error-prone.** IoT labels, farm records, takeaway tickets,
   clothing labels, delivery slips, and maintenance logs are copied by hand;
@@ -38,7 +37,7 @@ easy to copy or read wrong?
 - **Cross-platform drift.** Reimplementing ID logic in Java and in backend services can
   produce incompatible encodings.
 
-### Needs
+### Requirements
 
 - Short (4-character default), unambiguous, case-sensitive codes.
 - Deterministic, collision-free, reversible code ↔ slot mapping with no database.
@@ -48,7 +47,7 @@ easy to copy or read wrong?
   entry.
 - Custom alphabets and length bounds (`1..32`, int64-safe) persisted with stored IDs.
 
-### Practice
+### Recommended practice
 
 - **Provisioning/labeling:** encode the slot with the component seed, print the code, and
   store the slot + seed + alphabet + length bounds.
@@ -129,6 +128,40 @@ public class Main {
   int64-safe) on every operation; capacity is always computed from the configuration.
 - **Cross-language golden vectors** — verified against the same frozen vectors as Go,
   Python, JS/TS, C#, C/C++, CLI and WASI.
+
+### Optional features (off by default)
+
+Enhanced mode: `HandyID.encodeWithFeatures(seed, slot, null, 0, 0, HandyID.ENHANCED_SETTINGS)`.
+
+### Feature examples
+
+```java
+String seed = "use-a-high-entropy-seed";
+String code = HandyID.encodeWithFeatures(seed, 1, null, 0, 0, HandyID.ENHANCED_SETTINGS);
+long slot = HandyID.decodeWithFeatures(seed, code, null, 0, 0, HandyID.ENHANCED_SETTINGS);
+if (slot != 1 || !HandyID.validCodeWithFeatures(code, null, 0, 0, HandyID.ENHANCED_SETTINGS)) {
+    throw new IllegalStateException("round-trip failed");
+}
+if (!HandyID.suggestCorrectionsJSON(code, null, 0, 0, HandyID.ENHANCED_SETTINGS, 0, false)
+        .contains("\"VALID\"")) {
+    throw new IllegalStateException("expected valid code");
+}
+String structured = HandyID.structureSeed("0123456789abcdef", null, 0, 0,
+        HandyID.ENHANCED_SETTINGS);
+HandyID.Ed25519KeyPair keys = HandyID.keygen();
+String signed = HandyID.seedSign(structured, keys.privateKey(), "device-key");
+if (!HandyID.seedVerifyJSON(signed, keys.publicKey()).contains("\"valid\"")) {
+    throw new IllegalStateException("signature verification failed");
+}
+if (HandyID.seedDecode(signed, HandyID.seedEncode(signed, 42)) != 42) {
+    throw new IllegalStateException("structured seed recovery failed");
+}
+```
+
+Complete API documentation (GitHub): https://github.com/FachengG/handyid/blob/main/bindings/java/README.md
+
+The following optional features are disabled by default: `capacityForOptions`, `capacityForOptions128`, `alphabetWithFeatures`, `encodeWithFeatures`, `decodeWithFeatures`, `validateCodeWithFeatures`, `validCodeWithFeatures`, `validateChecksum`, `suggestCorrectionsJSON`, profile helpers, Structured Seed helpers (`structureSeed`, `generateSeed`, `migrateLegacySeed`, `inspectSeedJSON`, `seedEncode`, `seedDecode`, `seedValidate`) and optional Ed25519 helpers (`keygen`, `seedSign`, `seedVerifyJSON`, `seedRemoveSignature`). Settings JSON constants: `CHECKSUM_SETTINGS`, `ENHANCED_SETTINGS`, `READABILITY_DEFAULT_SETTINGS`. Full config: [Optional Features](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.md).
+
 
 ## API summary
 
@@ -315,7 +348,6 @@ public class Examples {
 }
 ```
 
-
 ## Links
 
 - Repository and full docs: https://github.com/FachengG/handyid
@@ -326,7 +358,3 @@ public class Examples {
 ## License
 
 MIT License. Copyright (c) 2026 Facheng Guo.
-
-## Optional features and Structured Seeds (1.0.5, off by default)
-
-New features added by `HandyID` (all off by default; behavior unchanged unless enabled): `capacityForOptions`, `capacityForOptions128`, `alphabetWithFeatures`, `encodeWithFeatures`, `decodeWithFeatures`, `validateCodeWithFeatures`, `validCodeWithFeatures`, `validateChecksum`, `suggestCorrectionsJSON`, profile helpers, Structured Seed helpers (`structureSeed`, `generateSeed`, `migrateLegacySeed`, `inspectSeedJSON`, `seedEncode`, `seedDecode`, `seedValidate`) and optional Ed25519 helpers (`keygen`, `seedSign`, `seedVerifyJSON`, `seedRemoveSignature`). Settings JSON constants: `CHECKSUM_SETTINGS`, `ENHANCED_SETTINGS`, `READABILITY_DEFAULT_SETTINGS`. Full config: [Optional Features](../../docs/FEATURES.md).

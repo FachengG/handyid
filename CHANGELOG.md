@@ -4,6 +4,15 @@ All notable changes to `handyid` are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.0.6] - 2026-12-26
+
+### Changed
+
+- Aligned user-facing documentation and package metadata with the full 1.0.5 feature set: root and language READMEs now present motivation, installation, Python/Go/JavaScript quick start, coherent Features sections after Quick start, language-specific feature examples, and absolute links to complete API documentation.
+- Rewrote per-language README structure and wording for published packages (npm, PyPI, release zips), including packaging metadata and documentation links.
+- Restored README badges, header layout, and comparison table; moved Contact before License.
+- No runtime behavior or identifier format changes.
+
 ## [1.0.5] - 2026-12-26
 
 ### Added (all optional features; disabled by default)
@@ -65,7 +74,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
   every language README (C, C++, C#, Java, JavaScript/TypeScript, Python, CLI, WASI).
   English remains the default and each pair links to the other at the top; language
   guides also link to all other language guides in both languages.
-- A "Pain points, needs, and practice" section in every README (English and Chinese),
+- A requirements and practice section in every README (English and Chinese),
   opening with the handwritten-ID questions and covering field transcription pain,
   requirements, and practical label/validate workflows per language.
 - Release zip packages and the npm package now include both the English and Chinese

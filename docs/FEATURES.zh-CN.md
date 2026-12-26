@@ -101,7 +101,7 @@ JSON 结构（`schema_version` 可省略，当前为 1；未知字段向后兼�
 
 1. **Random Part**：恰好 128-bit（16 字节）Master Seed，规范表示为 32 位小写 hex。`GenerateStructuredSeed` 使用操作系统 CSPRNG（16 随机字节）；用户也可提供 16 原始字节或 32 位小写 hex 进行结构化。导出/导入完整保留 16 字节；Master Seed 绝不出现在日志、错误信息或 Inspect 输出中。
 2. **Special Identifier**：`HIDSEED1`（结构 + 配置序列化版本 1；未来 `HIDSEEDn` 显式返回 `unsupported_seed_version`）。第二字段不带 `HIDSEED` 标识的 Seed 继续按历史 legacy Seed 处理。
-3. **Configuration**：规范单行 JSON 的 base64url（无 padding）编码。字段顺序：`format_version`(1)、`profile`(`basic|enhanced|custom`)、`algorithm`(`handyid-v1`)、`alphabet`、`min_length`、`max_length`、`features`(`checksum`/`readability`/`candidate_correction`)、可选 `legacy_seed_material`（仅显式 legacy 迁移时，base64url，对外视图脱敏）。未知 JSON 字段显式拒绝（`unsupported_seed_config_field`）；非规范序列化拒绝；未知算法 `unsupported_encoding_algorithm`。Basic 要求所有新增 features 关闭；Enhanced 必须 checksum + 全 ID 禁止相邻相同。
+3. **Configuration**：规范单行 JSON 的 base64url（无 padding）编码。字段顺序：`format_version`(1)、`profile`(`basic|enhanced|custom`)、`algorithm`(`handyid-v1`)、`alphabet`、`min_length`、`max_length`、`features`(`checksum`/`readability`/`candidate_correction`)、可选 `legacy_seed_material`（仅显式 legacy 迁移时，base64url，对外视图脱敏）。未知 JSON 字段显式拒绝（`unsupported_seed_config_field`）；非规范序列化拒绝；未知算法 `unsupported_encoding_algorithm`。Basic 要求所有可选功能关闭；Enhanced 必须 checksum + 全 ID 禁止相邻相同。
 4. **SHA-256 Integrity Hash**：完整 64 位小写 hex，覆盖 payload `master_seed_hex32.HIDSEED1.config_b64url` 原始 ASCII 字节，用于检测意外修改。未加钥的 SHA-256 不是认证，无法单独阻止攻击者重新计算。
 5. **可选 Ed25519 Signature Block**：未签名时完全不出现（无占位字段）。
 

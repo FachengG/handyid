@@ -36,13 +36,14 @@ def main() -> None:
             "Metadata-Version: 2.1\n"
             "Name: handyid\n"
             f"Version: {version}\n"
-            "Summary: Short, unambiguous, human-friendly deterministic identifiers with a Go-compiled native core\n"
+            "Summary: Short, unambiguous, human-friendly deterministic identifiers with optional checksum, readability, Structured Seeds, Ed25519 signatures and a Go-compiled native core\n"
             "Requires-Python: >=3.8\n"
             "License: MIT\n"
-            "Keywords: id,identifier,short-id,human-friendly,handwriting\n"
+            "Keywords: id,identifier,short-id,human-friendly,handwriting,checksum,structured-seed,ed25519\n"
             "Project-URL: Homepage, https://github.com/FachengG/handyid\n"
             "Project-URL: Repository, https://github.com/FachengG/handyid\n"
             "Project-URL: Documentation, https://github.com/FachengG/handyid/blob/main/bindings/python/README.md\n"
+            "Project-URL: Optional Features, https://github.com/FachengG/handyid/blob/main/docs/FEATURES.md\n"
             "Description-Content-Type: text/markdown\n\n"
             + (root / "bindings" / "python" / "README.md").read_text(encoding="utf-8")
         ).encode("utf-8"),

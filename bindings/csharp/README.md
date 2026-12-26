@@ -19,12 +19,11 @@ collision-free bijection, deterministic output, and no Go toolchain needed at ru
 > delivery, maintenance, or inspection logs often rely on handwritten or copied IDs.
 > `handyid` minimizes human transcription error in these moments.
 
-## Pain points, needs, and practice
+## Why handyID
 
-Have you ever copied a unique ID by hand? Was it easy to read? Was it too long? Was it
-easy to copy or read wrong?
+Identifiers frequently pass through human hands: labels, delivery tickets, equipment plates, and inspection logs are copied, dictated, and retyped. A single misread or transposed character can direct staff to the wrong device, order, or record.
 
-### Pain points
+### Why we need it
 
 - **Handwritten field IDs are error-prone.** IoT labels, farm records, takeaway tickets,
   clothing labels, delivery slips, and maintenance logs are still copied by hand;
@@ -37,7 +36,7 @@ easy to copy or read wrong?
 - **Cross-platform drift.** ID logic implemented separately in .NET and in backend
   services can diverge, producing codes that do not validate elsewhere.
 
-### Needs
+### Requirements
 
 - Short (4-character default), unambiguous, case-sensitive codes.
 - Deterministic, collision-free, reversible code ↔ slot mapping with no database.
@@ -46,7 +45,7 @@ easy to copy or read wrong?
 - Clear exceptions that list the allowed alphabet and length range for manual entry.
 - Custom alphabets and length bounds (`1..32`, int64-safe) persisted with stored IDs.
 
-### Practice
+### Recommended practice
 
 - **Provisioning/labeling:** encode the slot with the component seed, print the code, and
   store the slot + seed + alphabet + length bounds.
@@ -123,6 +122,42 @@ Console.WriteLine(Generator.TotalSlots);          // 4311578947360000
   (`1..32`, int64-safe) on every operation.
 - **Cross-language golden vectors** — verified against the same frozen vectors as Go,
   Python, JS/TS, Java, C/C++, CLI and WASI.
+
+### Optional features (off by default)
+
+Enhanced mode: `Generator.EncodeWithFeatures(seed, slot, settingsJson: Generator.EnhancedSettings)`.
+
+### Feature examples
+
+```csharp
+using HandyId;
+
+string seed = "use-a-high-entropy-seed";
+string code = Generator.EncodeWithFeatures(seed, 1, settingsJson: Generator.EnhancedSettings);
+if (Generator.DecodeWithFeatures(seed, code, settingsJson: Generator.EnhancedSettings) != 1
+    || !Generator.ValidCodeWithFeatures(code, settingsJson: Generator.EnhancedSettings))
+{
+    throw new InvalidOperationException("round-trip failed");
+}
+string structured = Generator.StructureSeed("0123456789abcdef",
+    settingsJson: Generator.EnhancedSettings);
+var keys = Generator.Keygen();
+string signed = Generator.SeedSign(structured, keys.PrivateKey, "device-key");
+if (!Generator.SeedVerifyJson(signed, keys.PublicKey).Contains("valid"))
+{
+    throw new InvalidOperationException("signature verification failed");
+}
+if (Generator.SeedDecode(signed, Generator.SeedEncode(signed, 42)) != 42
+    || !Generator.SeedValidate(signed, Generator.SeedEncode(signed, 42)))
+{
+    throw new InvalidOperationException("structured seed recovery failed");
+}
+```
+
+Complete API documentation (GitHub): https://github.com/FachengG/handyid/blob/main/bindings/csharp/README.md
+
+The following optional features are disabled by default: `CapacityForOptions`, `CapacityForOptions128` (two-int64 `Int128` for values above int64), `EncodeWithFeatures`, `DecodeWithFeatures`, `ValidateCodeWithFeatures`, `ValidCodeWithFeatures`, `ValidateChecksum`, `SuggestCorrectionsJson`, profile helpers, Structured Seed helpers (`StructureSeed`, `GenerateSeed`, `MigrateLegacySeed`, `InspectSeedJson`, `SeedEncode`, `SeedDecode`, `SeedValidate`), and optional Ed25519 helpers (`Keygen`, `SeedSign`, `SeedVerifyJson`, `SeedRemoveSignature`). Requires .NET 8+. Settings constants: `ChecksumSettings`, `EnhancedSettings`, `ReadabilityDefaultSettings`. Full config: [Optional Features](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.md).
+
 
 ## API summary
 
@@ -306,7 +341,6 @@ foreach (Action run in errors) {
 }
 ```
 
-
 ## Links
 
 - Repository and full docs: https://github.com/FachengG/handyid
@@ -317,7 +351,3 @@ foreach (Action run in errors) {
 ## License
 
 MIT License. Copyright (c) 2026 Facheng Guo.
-
-## Optional features and Structured Seeds (1.0.5, off by default)
-
-New features added by `Generator` (all off by default; behavior unchanged unless enabled): `CapacityForOptions`, `CapacityForOptions128` (two-int64 `Int128` for values above int64), `EncodeWithFeatures`, `DecodeWithFeatures`, `ValidateCodeWithFeatures`, `ValidCodeWithFeatures`, `ValidateChecksum`, `SuggestCorrectionsJson`, profile helpers, Structured Seed helpers (`StructureSeed`, `GenerateSeed`, `MigrateLegacySeed`, `InspectSeedJson`, `SeedEncode`, `SeedDecode`, `SeedValidate`), and optional Ed25519 helpers (`Keygen`, `SeedSign`, `SeedVerifyJson`, `SeedRemoveSignature`). Requires .NET 8+. Settings constants: `ChecksumSettings`, `EnhancedSettings`, `ReadabilityDefaultSettings`. Full config: [Optional Features](../../docs/FEATURES.md).

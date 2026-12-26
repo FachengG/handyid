@@ -122,6 +122,7 @@ fi
 {
   echo "name: handyid"
   echo "format_version: 1"
+  echo "optional_features: checksum, readability, corrections, profiles, structured-seed, ed25519 (off by default)"
   echo "build_version: ${VERSION}"
   echo "go_version: $("$GO" env GOVERSION)"
   echo "cli_targets: ${CLI_TARGETS}"

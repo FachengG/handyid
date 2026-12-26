@@ -17,11 +17,11 @@
 > 农田地块与设备、服装标签，以及户外配送、维护或巡检记录，往往依赖手写或转抄的 ID。
 > `handyid` 致力于减少这些环节中的人工转录错误。
 
-## 痛点、需求与实践
+## 为什么需要 handyID
 
-你抄写过唯一 ID 吗？它们好读吗？是不是太长了？容易抄错/读错？
+标识符经常需要经过人工环节：标签、订单小票、设备铭牌与巡检记录需要抄写、口述和重新录入。一个字符看错或写反，就可能导致人员访问错误的设备、订单或记录。
 
-### 痛点
+### 为什么需要它
 
 - **手写的现场 ID 容易出错。** 物联网标签、农场记录、外卖小票、服装标签、配送单和
   巡检记录需要人工抄写；`0/O`、`1/I/l`、`2/Z`、`6/G`、`8/B`、`9/g` 以及 `K/k` 等
@@ -32,7 +32,7 @@
   联网查询数据库来解析 ID。
 - **跨平台偏差。** 为每种宿主分别实现 ID 逻辑会产生互不兼容的编码。
 
-### 需求
+### 需求场景场景
 
 - 简短（默认 4 个字符）、无歧义、区分大小写的编码。
 - 无需数据库的确定性、无冲突、可逆的编码 ↔ 槽位映射。
@@ -41,7 +41,7 @@
 - 校验错误会报告允许的字母表和长度范围，便于手工录入时核对。
 - 自定义字母表和长度范围（`1..32`，int64 安全），与存储的 ID 一起持久化。
 
-### 实践
+### 实践建议建议
 
 - **开局/贴标：** 使用组件种子对槽位编码，打印编码，并保存槽位 + 种子 + 字母表 +
   长度范围。
@@ -138,7 +138,7 @@ wasmtime handyid-wasi.wasm decode -seed 42 -code 4R -min-length 2 -max-length 4
 # {"code":"4R","ok":true,"slot":1,"slot_text":"1"}
 
 wasmtime handyid-wasi.wasm version
-# {"build_version":"v1.0.5","format_version":1,"go_version":"go1.27.x","name":"handyid"}
+# {"build_version":"v1.0.6","format_version":1,"go_version":"go1.27.x","name":"handyid"}
 ```
 
 ### 错误与退出码
@@ -166,6 +166,34 @@ wasmtime handyid-wasi.wasm version
 错误的种子不会被检测出来：另一个种子的格式合法编码会解码为不同的槽位。请按组件上下文
 路由编码，并将种子 + 字母表 + 长度范围与存储的 ID 一起持久化。
 
+### 可选功能（默认关闭）
+
+Enhanced 模式：`handyid-wasi.wasm encode -seed SEED -slot 1 -enhanced`。
+
+### 功能示例
+
+```bash
+WASM=handyid-wasi.wasm
+
+# Enhanced mode: checksum + no adjacent identical characters across the whole ID
+wasmtime "$WASM" encode -seed "$SEED" -slot 1 -enhanced
+wasmtime "$WASM" decode -seed "$SEED" -code "$CODE" -enhanced
+
+# Suggestions (explicit, never modifies input)
+wasmtime "$WASM" suggest-corrections -code "$CODE" -enhanced
+
+# Structured Seed + optional Ed25519 signature
+wasmtime "$WASM" seed generate -seed 0123456789abcdef -enhanced
+wasmtime "$WASM" seed keygen
+wasmtime "$WASM" seed sign -seed "$STRUCTURED" -private-key "$PRIVATE" -key-id device-key
+wasmtime "$WASM" seed verify -seed "$SIGNED" -public-key "$PUBLIC"
+```
+
+完整 API 文档（GitHub）：https://github.com/FachengG/handyid/blob/main/bindings/wasi/README.zh-CN.md
+
+WASI CLI 由同一份 `cmd/handyid` 源码构建，提供与 CLI 指南及 [可选功能文档](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.zh-CN.md) 中相同的 feature 参数和 `seed` / `suggest-corrections` 子命令。所有可选功能默认关闭；未开启时行为不变。
+
+
 ## 链接
 
 - 仓库与完整文档：https://github.com/FachengG/handyid
@@ -176,7 +204,3 @@ wasmtime handyid-wasi.wasm version
 ## 许可证
 
 MIT 许可证。版权所有 (c) 2026 Facheng Guo。
-
-## 可选功能与 Structured Seed（1.0.5，默认全部关闭）
-
-WASI CLI 由同一份 `cmd/handyid` 源码构建，新增与 CLI 指南及 [可选功能文档](../../docs/FEATURES.zh-CN.md) 中相同的 feature 参数和 `seed` / `suggest-corrections` 子命令。所有新 features 默认关闭；未开启时行为不变。

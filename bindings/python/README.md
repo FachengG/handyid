@@ -27,12 +27,11 @@ library `ctypes` binding:
 > delivery, maintenance, or inspection logs often rely on handwritten or copied IDs.
 > `handyid` minimizes human transcription error in these moments.
 
-## Pain points, needs, and practice
+## Why handyID
 
-Have you ever copied a unique ID by hand? Was it easy to read? Was it too long? Was it
-easy to copy or read wrong?
+Identifiers frequently pass through human hands: labels, delivery tickets, equipment plates, and inspection logs are copied, dictated, and retyped. A single misread or transposed character can direct staff to the wrong device, order, or record.
 
-### Pain points
+### Why we need it
 
 - **Handwritten field IDs are error-prone.** IoT labels, farm records, takeaway tickets,
   clothing labels, delivery slips, and maintenance logs are copied by hand;
@@ -44,7 +43,7 @@ easy to copy or read wrong?
 - **Drift between services.** Reimplementing ID logic in Python while the backend uses Go
   (or another language) produces encodings that do not validate across components.
 
-### Needs
+### Requirements
 
 - Short (4-character default), unambiguous, case-sensitive codes.
 - Deterministic, collision-free, reversible code ↔ slot mapping with no database.
@@ -54,7 +53,7 @@ easy to copy or read wrong?
   manual entry.
 - Custom alphabets and length bounds (`1..32`, int64-safe) persisted with stored IDs.
 
-### Practice
+### Recommended practice
 
 - **Provisioning/labeling:** encode the slot with the component seed, print the code, and
   store the slot + seed + alphabet + length bounds.
@@ -141,6 +140,48 @@ print(total_slots())                      # 4311578947360000
   character.
 - **Stateless, thread-safe API** — immutable `HandyID` objects; the C bridge holds no
   per-call state.
+
+### Optional features (off by default)
+
+Enhanced mode: `FeatureGenerator(seed, enhanced=True)` or `encode_with_features(seed, slot, enhanced=True)`.
+
+### Feature examples
+
+```python
+from handyid import (
+    FeatureGenerator, seed_encode, seed_decode, seed_keygen, seed_sign,
+    seed_verify, structure_seed, suggest_corrections,
+)
+
+# Optional features are off unless explicitly enabled.
+g = FeatureGenerator("use-a-high-entropy-seed", enhanced=True)
+code = g.encode(1)                    # checksum + no adjacent identical chars
+assert g.decode(code) == 1
+assert g.valid(code)
+assert suggest_corrections(code, enhanced=True)["status"] == "VALID"
+
+seed = structure_seed("0123456789abcdef", enhanced=True)
+keys = seed_keygen()
+signed = seed_sign(seed, keys["private_key"], "device-key")
+assert seed_decode(signed, seed_encode(signed, 42)) == 42
+assert seed_verify(signed, keys["public_key"])["state"] == "valid"
+```
+
+Complete API documentation (GitHub): https://github.com/FachengG/handyid/blob/main/bindings/python/README.md
+
+The following optional features are disabled by default:
+
+- `FeatureGenerator(seed, alphabet=None, min_length=None, max_length=None, *, enhanced=False, checksum=False, checksum_version=None, readability=False, max_consecutive_same=None, max_occurrences=None, forbidden_patterns=None, check_checksum_boundary=False)` with `.encode()/.decode()/.validate()/.valid()/.alphabet()/.total_slots()`
+- `capacity_for_options(...)` (returns Python int; Enhanced capacity assembled from two int64 halves)
+- `encode_with_features`, `decode_with_features`, `validate_code`, `valid_code`, `validate_checksum`
+- `suggest_corrections(...)` returning the explicit deterministic result dictionary (`checksum_validated`, `status`, `candidates`, never modifies input)
+- Profiles: `profile_active_key_id`, `profile_encode`, `profile_decode(path, key_id, format_version, code)`
+- Structured Seeds: `structure_seed(random_material, ..., enhanced=True)`, `generate_seed`, `migrate_legacy_seed`, `inspect_seed`, `seed_encode`, `seed_decode`, `seed_validate`
+- Optional Ed25519: `seed_keygen`, `seed_sign`, `seed_verify`, `seed_remove_signature`, `ed25519_key_fingerprint`; explicit verification states (`unsigned`, `signed_not_verified`, `valid`, `invalid`)
+- Typed errors include `ChecksumMismatchError`, `ReadabilityViolationError`, `InvalidStructuredSeedError`, `StructuredSeedHashMismatchError`, `SignatureVerificationFailedError`, `TrustedPublicKeyRequiredError`.
+
+Full configuration/format/operations: [Optional Features](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.md).
+
 
 ## API summary
 
@@ -463,7 +504,6 @@ for call, error_type in [
 # LibraryError is raised if the native shared library cannot be loaded.
 ```
 
-
 ## Links
 
 - Repository and full docs: https://github.com/FachengG/handyid
@@ -475,18 +515,3 @@ for call, error_type in [
 ## License
 
 MIT License. Copyright (c) 2026 Facheng Guo.
-
-## Optional features (1.0.5, off by default)
-
-New features added (all off by default; behavior is unchanged unless enabled):
-
-- `FeatureGenerator(seed, alphabet=None, min_length=None, max_length=None, *, enhanced=False, checksum=False, checksum_version=None, readability=False, max_consecutive_same=None, max_occurrences=None, forbidden_patterns=None, check_checksum_boundary=False)` with `.encode()/.decode()/.validate()/.valid()/.alphabet()/.total_slots()`
-- `capacity_for_options(...)` (returns Python int; Enhanced capacity assembled from two int64 halves)
-- `encode_with_features`, `decode_with_features`, `validate_code`, `valid_code`, `validate_checksum`
-- `suggest_corrections(...)` returning the explicit deterministic result dictionary (`checksum_validated`, `status`, `candidates`, never modifies input)
-- Profiles: `profile_active_key_id`, `profile_encode`, `profile_decode(path, key_id, format_version, code)`
-- Structured Seeds: `structure_seed(random_material, ..., enhanced=True)`, `generate_seed`, `migrate_legacy_seed`, `inspect_seed`, `seed_encode`, `seed_decode`, `seed_validate`
-- Optional Ed25519: `seed_keygen`, `seed_sign`, `seed_verify`, `seed_remove_signature`, `ed25519_key_fingerprint`; explicit verification states (`unsigned`, `signed_not_verified`, `valid`, `invalid`)
-- Typed errors include `ChecksumMismatchError`, `ReadabilityViolationError`, `InvalidStructuredSeedError`, `StructuredSeedHashMismatchError`, `SignatureVerificationFailedError`, `TrustedPublicKeyRequiredError`.
-
-Full configuration/format/operations: [Optional Features](../../docs/FEATURES.md).

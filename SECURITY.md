@@ -164,7 +164,7 @@ Please allow time for a fix and coordinated disclosure before publishing details
 fix is available, the advisory and release notes will describe the impact and any
 workarounds.
 
-## 1.0.5 Optional features, Structured Seeds and Ed25519
+## Optional features, Structured Seeds and Ed25519
 
 - **Single public format V1.** Optional features are disabled by default; legacy seeds, APIs, and IDs are unchanged when disabled.
 - **Checksum feature (including Enhanced)** detects accidental single-character substitutions and adjacent transpositions. It is not authentication, encryption, seed validation, or proof of record existence; two-character errors are not guaranteed to be detected.

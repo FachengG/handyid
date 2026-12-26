@@ -105,12 +105,11 @@ note. C-ABI wrappers that receive only a status code include the allowed alphabe
 their `invalid_code` message (or expose it for a hint). For manual entry, this is usability
 behavior, not a security control.
 
-## Pain points, needs, and practice
+## Why handyID
 
-Have you ever copied a unique ID by hand? Was it easy to read? Was it too long? Was it
-easy to copy or read wrong?
+Identifiers frequently pass through human hands: labels, delivery tickets, equipment plates, and inspection logs are copied, dictated, and retyped. A single misread or transposed character can direct staff to the wrong device, order, or record.
 
-### Pain points
+### Why we need it
 
 - **Field transcription errors.** IoT labels, farm equipment, takeaway tickets, clothing
   labels, and outdoor delivery/inspection slips are still written, dictated, and retyped
@@ -123,7 +122,7 @@ easy to copy or read wrong?
 - **No safe way to customize.** Teams need their own alphabet or length bounds without
   breaking existing stored IDs or recompiling per language.
 
-### Needs
+### Requirements
 
 - A short (4-character default), unambiguous, case-sensitive alphabet that is safe for
   handwriting, printing, and speech.
@@ -135,7 +134,7 @@ easy to copy or read wrong?
 - Validation errors that expose the allowed alphabet and length range for manual-entry
   checks.
 
-### Practice
+### Recommended practice
 
 - **Pick a stable seed per component** (devices, orders, plots, inspections) and persist
   it with the alphabet and length bounds; never change them for stored IDs.
@@ -163,6 +162,10 @@ handyid validate -seed 42 -code ' JaD3 ' -trim
 handyid validate -seed 42 -code JaD3x
 # stdout includes the allowed characters 3457DFHJPRTaefhjnrty and length range 4..12
 ```
+
+## Optional features
+
+Optional features: checksum, readability, candidate corrections, local profiles, Structured Seeds, two-int64 capacity (128-bit limit), and optional Ed25519 Structured Seed signatures. These features are disabled by default; behavior is unchanged unless explicitly enabled. See each language guide for exact signatures and [Optional Features](../docs/FEATURES.md) for configuration, Structured Seed format, signature states, capacity, and security notes.
 
 ## Artifact matrix
 
@@ -1142,6 +1145,3 @@ language fails against the frozen format v1 contract.
   source by the consumer's .NET SDK. Both still require the matching C shared library at
   runtime.
 
-## Optional features (1.0.5)
-
-New optional features added: checksum, readability, candidate corrections, local profiles, Structured Seeds, two-int64 capacity (128-bit limit), and optional Ed25519 Structured Seed signatures. All new features are off by default; behavior is unchanged unless explicitly enabled. See each language guide for exact signatures and [Optional Features](../docs/FEATURES.md) for configuration, Structured Seed format, signature states, capacity, and security notes.

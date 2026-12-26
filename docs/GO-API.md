@@ -433,7 +433,7 @@ These are intentional, documented properties of format v1.
 - **Wrong seed is not detected.** Mixing seeds yields the wrong slot, not an error. Use
   component prefixes or route context. See the warning above. This is the single most
   important operational rule.
-- **No checksum or check digit in default Basic v1.** A code is a permutation, not an integrity tag. The optional checksum feature (including Enhanced) adds one checksum character by explicit opt-in; see the 1.0.5 API section below.
+- **No checksum or check digit in default Basic v1.** A code is a permutation, not an integrity tag. The optional checksum feature (including Enhanced) adds one checksum character by explicit opt-in; see the Optional Feature API section below.
   Replacing one character with another character from the allowed alphabet produces a
   different, valid slot rather than an error. Only invalid length, invalid characters,
   and wrong case are rejected. Do **not** change v1 to add a checksum; an optional future
@@ -507,7 +507,7 @@ These are intentional, documented properties of format v1.
 
 ---
 
-# 1.0.5 Optional Feature API (single format V1)
+# Optional Feature API (single format V1)
 
 All optional features are disabled by default. Existing V1 functions and golden vectors are unchanged. Implementation lives under `internal/handyid`; package `handyid` is the public facade.
 
@@ -596,6 +596,6 @@ func ParseAndVerifyStructuredSeed(value string, publicKey ed25519.PublicKey) (*S
 
 `SignatureVerification` fields: `State` (`SignatureVerificationState`), `Signed, Verified bool`, `Algorithm, Version, KeyID, Reason string`. Signature block (optional fifth field): `ed25519:v1:<key_id_b64url>:<signature_b64url>`; 64-byte RFC 8032 Ed25519 signature over domain-separated length-prefixed metadata + 4-field core. Verification states: `unsigned`, `signed_not_verified`, `valid`, `invalid` (plus parser errors `unsupported_signature_algorithm`, `unsupported_signature_version`, `malformed_signature_block`). Errors: `ErrSignatureVerificationFailed`, `ErrTrustedPublicKeyRequired`, `ErrInvalidPrivateKey`, `ErrInvalidPublicKey`, `ErrUnsupportedSignatureAlgorithm`, `ErrUnsupportedSignatureVersion`, `ErrMalformedSignatureBlock`. See [FEATURES.md](FEATURES.md) for canonical signing input and trust model.
 
-## Errors added in 1.0.5
+## Error values
 
 `ErrCapacityOverflow`, `ErrChecksumNotEnabled`, `ErrChecksumMismatch`, `ErrInvalidCharacter`, `ErrUnsupportedChecksumBase`, `ErrUnsupportedChecksumVersion`, `ErrUnknownFormatVersion`, `ErrProfileRequired`, `ErrUnknownKeyID`, `ErrInvalidProfile`, `ErrReadabilityViolation`, `ErrInvalidReadability`, `ErrReadabilityCapacity`, `ErrStructuredSeedOptionsConflict`, `ErrInvalidEnhancedProfile`, `ErrInvalidMasterSeed`, `ErrInvalidStructuredSeed`, `ErrUnsupportedSeedVersion`, `ErrUnsupportedEncodingAlgorithm`, `ErrStructuredSeedHashMismatch`, `ErrUnsupportedSeedConfigField`, plus Ed25519 errors above.

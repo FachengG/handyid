@@ -1254,9 +1254,9 @@ binding themselves.
 
 ---
 
-## 1.0.5 Optional Feature Extensions (single format V1)
+## Optional Feature Extensions (single format V1)
 
-Version 1.0.5 keeps V1 as the only public encoding format and adds opt-in layers around it; existing V1 code paths, defaults, error behavior and golden vectors are untouched when features are disabled.
+The optional feature extensions keep V1 as the only public encoding format and add opt-in layers around it; existing V1 code paths, defaults, error behavior and golden vectors are untouched when features are disabled.
 
 - **Feature architecture**: `Options` gains `Checksum`, `Readability`, `CandidateCorrection`, and `Enhanced`; `featureOptionsEnabled` dispatches to the feature engine only when explicitly requested. Basic = zero Options. Enhanced expands to fixed checksum v1 + Readability (`max_consecutive_same=1`, `check_checksum_boundary=true`) with 4..16 total default lengths and rejects contradictory settings. Feature encoding uses big-int Feistel arithmetic; capacity is capped at two int64 halves (`0..2^127-1`) and exposed as `Int128` / `CapacityForOptions128`.
 - **Checksum**: fixed order-20 TASQ table (order 4 × order 5 product), length-bound initial state, seed-independent raw-alphabet symbol indexing, checksum character appended to data; total length includes the checksum.

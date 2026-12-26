@@ -14,12 +14,11 @@ platform, run the binary, and parse one JSON object per call.
 > delivery, maintenance, or inspection logs often rely on handwritten or copied IDs.
 > `handyid` minimizes human transcription error in these moments.
 
-## Pain points, needs, and practice
+## Why handyID
 
-Have you ever copied a unique ID by hand? Was it easy to read? Was it too long? Was it
-easy to copy or read wrong?
+Identifiers frequently pass through human hands: labels, delivery tickets, equipment plates, and inspection logs are copied, dictated, and retyped. A single misread or transposed character can direct staff to the wrong device, order, or record.
 
-### Pain points
+### Why we need it
 
 - **Handwritten IDs get misread.** IoT tags, takeaway tickets, farm equipment, clothing
   labels, and delivery or inspection slips carry IDs copied by people; `0/O`, `1/I/l`,
@@ -32,7 +31,7 @@ easy to copy or read wrong?
 - **Polyglot operations.** Shell scripts, legacy tools, and services in different
   languages need one consistent format without adding language bindings everywhere.
 
-### Needs
+### Requirements
 
 - Short (4-character default), unambiguous, case-sensitive codes.
 - Deterministic, collision-free, reversible code ↔ slot mapping with no database.
@@ -42,7 +41,7 @@ easy to copy or read wrong?
   alphabet and length range.
 - Custom alphabets and length bounds (`1..32`, int64-safe) persisted with stored IDs.
 
-### Practice
+### Recommended practice
 
 - **Provisioning/labeling:** encode the slot with the component seed, print the code, and
   store the slot + seed + alphabet + length bounds.
@@ -121,7 +120,7 @@ handyid normalize -code ' 57DF '
 # {"code":"57DF","ok":true}
 
 handyid version
-# {"build_version":"v1.0.5","format_version":1,"go_version":"go1.27.x","name":"handyid"}
+# {"build_version":"v1.0.6","format_version":1,"go_version":"go1.27.x","name":"handyid"}
 ```
 
 Custom alphabet and length bounds work the same way as the Go API:
@@ -176,6 +175,34 @@ A wrong seed is not detected: a well-formed code from another seed decodes to a 
 slot. Route codes by component context and persist seed + alphabet + length bounds with
 stored IDs.
 
+### Optional features (off by default)
+
+Enhanced mode: `handyid encode -seed SEED -slot 1 -enhanced`.
+
+### Feature examples
+
+```bash
+# Enhanced mode: checksum + no adjacent identical characters across the whole ID
+handyid encode -seed "$SEED" -slot 1 -enhanced
+handyid decode -seed "$SEED" -code "$CODE" -enhanced
+
+# Suggestions (explicit, never modifies input)
+handyid suggest-corrections -code "$CODE" -enhanced
+
+# Structured Seed + optional Ed25519 signature
+handyid seed generate -seed 0123456789abcdef -enhanced
+handyid seed keygen
+handyid seed sign -seed "$STRUCTURED" -private-key "$PRIVATE" -key-id device-key
+handyid seed verify -seed "$SIGNED" -public-key "$PUBLIC"
+```
+
+Complete API documentation (GitHub): https://github.com/FachengG/handyid/blob/main/bindings/cli/README.md
+
+Optional flags (disabled by default): `-checksum`, `-checksum-version`, `-enhanced`, `-readability`, `-max-consecutive-same`, `-max-occurrences`, `-forbidden-pattern`, `-check-checksum-boundary`, `-structured-seed`, `-profile-file`, `-key-id`, `-signature-public-key`, `-allow-unverified-signature`.
+
+New commands: `suggest-corrections`, `seed generate|migrate|inspect|keygen|sign|verify|remove-signature`. `-min-length`/`-max-length` are total ID lengths including checksum when checksum is enabled. See [Optional Features](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.md) for JSON configs, Structured Seed layout, signature states, and capacity limits.
+
+
 ## Links
 
 - Repository and full docs: https://github.com/FachengG/handyid
@@ -185,9 +212,3 @@ stored IDs.
 ## License
 
 MIT License. Copyright (c) 2026 Facheng Guo.
-
-## Optional features and Structured Seeds (1.0.5, off by default)
-
-New features added through flags (all off by default; behavior unchanged unless enabled): `-checksum`, `-checksum-version`, `-enhanced`, `-readability`, `-max-consecutive-same`, `-max-occurrences`, `-forbidden-pattern`, `-check-checksum-boundary`, `-structured-seed`, `-profile-file`, `-key-id`, `-signature-public-key`, `-allow-unverified-signature`.
-
-New commands: `suggest-corrections`, `seed generate|migrate|inspect|keygen|sign|verify|remove-signature`. `-min-length`/`-max-length` are total ID lengths including checksum when checksum is enabled. See [Optional Features](../../docs/FEATURES.md) for JSON configs, Structured Seed layout, signature states, and capacity limits.

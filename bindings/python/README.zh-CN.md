@@ -22,11 +22,11 @@
 > 农田地块与设备、服装标签，以及户外配送、维护或巡检记录，往往依赖手写或转抄的 ID。
 > `handyid` 致力于减少这些环节中的人工转录错误。
 
-## 痛点、需求与实践
+## 为什么需要 handyID
 
-你抄写过唯一 ID 吗？它们好读吗？是不是太长了？容易抄错/读错？
+标识符经常需要经过人工环节：标签、订单小票、设备铭牌与巡检记录需要抄写、口述和重新录入。一个字符看错或写反，就可能导致人员访问错误的设备、订单或记录。
 
-### 痛点
+### 为什么需要它
 
 - **手写的现场 ID 容易出错。** 物联网标签、农场记录、外卖小票、服装标签、配送单和
   维护记录需要人工抄写；`0/O`、`1/I/l`、`2/Z`、`6/G`、`8/B`、`9/g` 以及 `K/k` 等
@@ -38,7 +38,7 @@
 - **服务之间的偏差。** 在 Python 和后端 Go（或其他语言）服务中分别实现 ID 逻辑，
   容易产生跨组件无法校验的编码。
 
-### 需求
+### 需求场景场景
 
 - 简短（默认 4 个字符）、无歧义、区分大小写的编码。
 - 无需数据库的确定性、无冲突、可逆的编码 ↔ 槽位映射。
@@ -47,7 +47,7 @@
 - 清晰的 `InvalidCodeError` 消息，列出手工录入时允许的字母表和长度范围。
 - 自定义字母表和长度范围（`1..32`，int64 安全），与存储的 ID 一起持久化。
 
-### 实践
+### 实践建议建议
 
 - **开局/贴标：** 使用组件种子对槽位编码，打印编码，并保存槽位 + 种子 + 字母表 +
   长度范围。
@@ -129,6 +129,47 @@ print(total_slots())                      # 4311578947360000
 - **手工录入校验**——非法输入会抛出 `InvalidCodeError`，其消息包含允许的字母表和长度
   范围，帮助用户发现看错的字符。
 - **无状态、线程安全的 API**——不可变的 `HandyID` 对象；C 桥接不持有每次调用的状态。
+
+### 可选功能（默认关闭）
+
+Enhanced 模式：`FeatureGenerator(seed, enhanced=True)` 或 `encode_with_features(seed, slot, enhanced=True)`。
+
+### 功能示例
+
+```python
+from handyid import (
+    FeatureGenerator, seed_encode, seed_decode, seed_keygen, seed_sign,
+    seed_verify, structure_seed, suggest_corrections,
+)
+
+# Optional features are off unless explicitly enabled.
+g = FeatureGenerator("use-a-high-entropy-seed", enhanced=True)
+code = g.encode(1)                    # checksum + no adjacent identical chars
+assert g.decode(code) == 1
+assert g.valid(code)
+assert suggest_corrections(code, enhanced=True)["status"] == "VALID"
+
+seed = structure_seed("0123456789abcdef", enhanced=True)
+keys = seed_keygen()
+signed = seed_sign(seed, keys["private_key"], "device-key")
+assert seed_decode(signed, seed_encode(signed, 42)) == 42
+assert seed_verify(signed, keys["public_key"])["state"] == "valid"
+```
+
+完整 API 文档（GitHub）：https://github.com/FachengG/handyid/blob/main/bindings/python/README.zh-CN.md
+
+以下可选功能默认关闭：
+
+- `FeatureGenerator(seed, alphabet=None, min_length=None, max_length=None, *, enhanced=False, checksum=False, ...)` 及 `.encode()/.decode()/.validate()/.valid()/.alphabet()/.total_slots()`
+- `capacity_for_options(...)`（返回 Python int；Enhanced 超过 int64 的容量按两个 int64 拼装还原）
+- `encode_with_features`、`decode_with_features`、`validate_code`、`valid_code`、`validate_checksum`
+- `suggest_corrections(...)`：显式返回候选字典（`checksum_validated`、`status`、`candidates`，不自动改输入）
+- Profile：`profile_active_key_id`、`profile_encode`、`profile_decode(path, key_id, format_version, code)`
+- Structured Seed：`structure_seed(random_material, ..., enhanced=True)`、`generate_seed`、`migrate_legacy_seed`、`inspect_seed`、`seed_encode`、`seed_decode`、`seed_validate`
+- 可选 Ed25519：`seed_keygen`、`seed_sign`、`seed_verify`、`seed_remove_signature`、`ed25519_key_fingerprint`，明确区分 `unsigned` / `signed_not_verified` / `valid` / `invalid`
+
+完整配置与操作说明见 [可选功能文档](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.zh-CN.md)。
+
 
 ## API 概览
 
@@ -448,7 +489,6 @@ for call, error_type in [
 # 无法加载原生共享库时会抛出 LibraryError。
 ```
 
-
 ## 链接
 
 - 仓库与完整文档：https://github.com/FachengG/handyid
@@ -460,17 +500,3 @@ for call, error_type in [
 ## 许可证
 
 MIT 许可证。版权所有 (c) 2026 Facheng Guo。
-
-## 可选功能（1.0.5，默认全部关闭）
-
-新增 features（默认全部关闭；未开启时行为不变）：
-
-- `FeatureGenerator(seed, alphabet=None, min_length=None, max_length=None, *, enhanced=False, checksum=False, ...)` 及 `.encode()/.decode()/.validate()/.valid()/.alphabet()/.total_slots()`
-- `capacity_for_options(...)`（返回 Python int；Enhanced 超过 int64 的容量按两个 int64 拼装还原）
-- `encode_with_features`、`decode_with_features`、`validate_code`、`valid_code`、`validate_checksum`
-- `suggest_corrections(...)`：显式返回候选字典（`checksum_validated`、`status`、`candidates`，不自动改输入）
-- Profile：`profile_active_key_id`、`profile_encode`、`profile_decode(path, key_id, format_version, code)`
-- Structured Seed：`structure_seed(random_material, ..., enhanced=True)`、`generate_seed`、`migrate_legacy_seed`、`inspect_seed`、`seed_encode`、`seed_decode`、`seed_validate`
-- 可选 Ed25519：`seed_keygen`、`seed_sign`、`seed_verify`、`seed_remove_signature`、`ed25519_key_fingerprint`，明确区分 `unsigned` / `signed_not_verified` / `valid` / `invalid`
-
-完整配置与操作说明见 [可选功能文档](../../docs/FEATURES.zh-CN.md)。

@@ -32,11 +32,11 @@ npm install handyid
 > 农田地块与设备、服装标签，以及户外配送、维护或巡检记录，往往依赖手写或转抄的 ID。
 > `handyid` 致力于减少这些环节中的人工转录错误。
 
-## 痛点、需求与实践
+## 为什么需要 handyID
 
-你抄写过唯一 ID 吗？它们好读吗？是不是太长了？容易抄错/读错？
+标识符经常需要经过人工环节：标签、订单小票、设备铭牌与巡检记录需要抄写、口述和重新录入。一个字符看错或写反，就可能导致人员访问错误的设备、订单或记录。
 
-### 痛点
+### 为什么需要它
 
 - **手写和口述的 ID 容易出错。** 设备标签、农场记录、外卖小票、服装标签、配送单和
   巡检记录需要人工转抄；`0/O`、`1/I/l`、`2/Z`、`6/G`、`8/B`、`9/g` 以及 `K/k` 等
@@ -47,7 +47,7 @@ npm install handyid
 - **前后端实现偏差。** 前端用 JavaScript 重新实现 ID 逻辑，而后端使用 Go（或其他
   语言），会产生跨组件无法校验的编码。
 
-### 需求
+### 需求场景
 
 - 简短（默认 4 个字符）、无歧义、区分大小写的编码，可安全打印、口述和输入。
 - 无需数据库的确定性、无冲突、可逆的编码 ↔ 槽位映射。
@@ -56,7 +56,7 @@ npm install handyid
 - 精确处理 64 位槽位（`BigInt`/十进制字符串），且校验错误列出允许的字母表和长度范围。
 - 自定义字母表和长度范围（`1..32`，int64 安全），与存储的 ID 一起持久化。
 
-### 实践
+### 实践建议
 
 - **开局/贴标：** 使用组件种子对槽位编码，打印编码，并保存槽位 + 种子 + 字母表 +
   长度范围。
@@ -147,6 +147,50 @@ const handyid = await loadHandyID({
 ```
 
 每个 ES 模块实例只缓存一个已初始化的 WASM 实例。
+
+## 功能
+
+核心格式为确定性的 format v1 标识符；以下可选功能默认关闭：
+
+Enhanced 模式：`handyid.encodeWithFeatures(seed, slot, undefined, { enhanced: true })`。
+
+### 功能示例
+
+```js
+import { loadHandyID } from "handyid";
+
+const handyid = await loadHandyID();
+const seed = "use-a-high-entropy-seed";
+const code = handyid.encodeWithFeatures(seed, 1n, undefined, { enhanced: true });
+if (handyid.decodeWithFeatures(seed, code, undefined, { enhanced: true }) !== 1n) {
+  throw new Error("round-trip failed");
+}
+if (handyid.suggestCorrections(code, undefined, { enhanced: true }).status !== "VALID") {
+  throw new Error("expected valid code");
+}
+const keys = handyid.seedKeygen();
+const structured = handyid.structureSeed("0123456789abcdef", undefined, { enhanced: true });
+const signed = handyid.seedSign(structured, keys.private_key, "device-key");
+if (handyid.seedVerify(signed, keys.public_key).state !== "valid") {
+  throw new Error("signature verification failed");
+}
+if (handyid.seedDecode(signed, handyid.seedEncode(signed, 42n)) !== 42n) {
+  throw new Error("structured seed recovery failed");
+}
+```
+
+完整 API 文档（GitHub）：https://github.com/FachengG/handyid/blob/main/bindings/js/README.zh-CN.md
+
+`loadHandyID()` 以下可选功能默认关闭：
+
+- `encodeWithFeatures`、`decodeWithFeatures`、`alphabetWithFeatures`、`capacityForOptions`（返回 `BigInt`；超过 int64 的容量按两个 int64 拼装）
+- `validateCode`、`validCode`、`validateChecksum`、`suggestCorrections`（显式调用，不修改输入）
+- 选项：`enhanced`、`checksum`、`checksumVersion`、`readability`、`maxConsecutiveSame`、`maxOccurrences`、`forbiddenPatterns`、`checkChecksumBoundary`
+- Profile：`profileActiveKeyID`、`profileEncode`、`profileDecode`
+- Structured Seed：`structureSeed`、`generateSeed`、`migrateLegacySeed`、`inspectSeed`、`seedEncode`、`seedDecode`、`seedValidate`
+- 可选 Ed25519：`seedKeygen`、`seedSign`、`seedVerify`（返回明确状态）、`seedRemoveSignature`
+
+完整配置与操作说明见 [可选功能文档](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.zh-CN.md)。
 
 ## API
 
@@ -460,7 +504,6 @@ for (const run of errorCases) {
 }
 ```
 
-
 ## 链接
 
 - 仓库与完整文档：https://github.com/FachengG/handyid
@@ -472,16 +515,3 @@ for (const run of errorCases) {
 ## 许可证
 
 MIT 许可证。版权所有 (c) 2026 Facheng Guo。
-
-## 可选功能（1.0.5，默认全部关闭）
-
-`loadHandyID()` 新增 features（默认全部关闭；未开启时行为不变）：
-
-- `encodeWithFeatures`、`decodeWithFeatures`、`alphabetWithFeatures`、`capacityForOptions`（返回 `BigInt`；超过 int64 的容量按两个 int64 拼装）
-- `validateCode`、`validCode`、`validateChecksum`、`suggestCorrections`（显式调用，不修改输入）
-- 选项：`enhanced`、`checksum`、`checksumVersion`、`readability`、`maxConsecutiveSame`、`maxOccurrences`、`forbiddenPatterns`、`checkChecksumBoundary`
-- Profile：`profileActiveKeyID`、`profileEncode`、`profileDecode`
-- Structured Seed：`structureSeed`、`generateSeed`、`migrateLegacySeed`、`inspectSeed`、`seedEncode`、`seedDecode`、`seedValidate`
-- 可选 Ed25519：`seedKeygen`、`seedSign`、`seedVerify`（返回明确状态）、`seedRemoveSignature`
-
-完整配置与操作说明见 [可选功能文档](../../docs/FEATURES.zh-CN.md)。

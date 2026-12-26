@@ -231,12 +231,12 @@ Rules for docs:
 Do not open public issues for vulnerabilities. Follow [SECURITY.md](SECURITY.md) and use
 GitHub private vulnerability reporting.
 
+## Optional feature/binding testing notes
+
+- Regular CI runs Go (vet, race tests, short fuzz), build-dist, and cross-language bindings for locally available/standard toolchains (Python, Node/JS/WASI/TypeScript, C, C++, Java).
+- C# (.NET 8+) tests require the .NET 8 SDK; the release workflow installs `dotnet` and runs the binding tests through `scripts/test-bindings.sh`.
+
 ## License
 
 By contributing, you agree that your contributions are licensed under the MIT License
 (see [LICENSE](LICENSE)).
-
-## Optional feature/binding testing notes (1.0.5)
-
-- Regular CI runs Go (vet, race tests, short fuzz), build-dist, and cross-language bindings for locally available/standard toolchains (Python, Node/JS/WASI/TypeScript, C, C++, Java).
-- C# (.NET 8+) tests require the .NET 8 SDK; the release workflow installs `dotnet` and runs the binding tests through `scripts/test-bindings.sh`.

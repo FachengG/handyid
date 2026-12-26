@@ -16,12 +16,11 @@ outdoor delivery and inspection slips, maintenance logs.
 > delivery, maintenance, or inspection logs often rely on handwritten or copied IDs.
 > `handyid` minimizes human transcription error in these moments.
 
-## Pain points, needs, and practice
+## Why handyID
 
-Have you ever copied a unique ID by hand? Was it easy to read? Was it too long? Was it
-easy to copy or read wrong?
+Identifiers frequently pass through human hands: labels, delivery tickets, equipment plates, and inspection logs are copied, dictated, and retyped. A single misread or transposed character can direct staff to the wrong device, order, or record.
 
-### Pain points
+### Why we need it
 
 - **Misread handwritten IDs.** IoT device labels, farm equipment, takeaway tickets,
   clothing labels, and delivery/inspection slips carry IDs that are copied and retyped by
@@ -34,7 +33,7 @@ easy to copy or read wrong?
 - **Duplicated logic across teams.** Reimplementing ID encoding in C++ and in backend
   services causes the two sides to disagree.
 
-### Needs
+### Requirements
 
 - Short (4-character default), unambiguous, case-sensitive codes printed cleanly.
 - Deterministic, collision-free, reversible code ↔ slot mapping without a database.
@@ -43,7 +42,7 @@ easy to copy or read wrong?
 - Custom alphabets and length bounds (`1..32`, int64-safe) persisted with stored IDs and
   shared with every other language binding.
 
-### Practice
+### Recommended practice
 
 - **Provisioning/labeling:** encode the slot with the component seed, print the code, and
   persist the slot + seed + alphabet + length bounds.
@@ -128,6 +127,33 @@ int main() {
   dependencies beyond the standard library.
 - **Cross-language golden vectors** — same format contract as Go, Python, JS/TS, Java, C#,
   C, CLI and WASI.
+
+### Optional features (off by default)
+
+Enhanced mode: `handyid::encodeWithFeatures(seed, slot, {}, 0, 0, "{\"enhanced\":true}")`.
+
+### Feature examples
+
+```cpp
+handyid::FeatureGenerator g("use-a-high-entropy-seed", "", 0, 0, "{\"enhanced\":true}");
+const std::string code = g.encode(1);
+if (g.decode(code) != 1 || !g.valid(code)) {
+    throw std::runtime_error("round-trip failed");
+}
+const std::string structured =
+    handyid::structureSeed("0123456789abcdef", "", 0, 0, "{\"enhanced\":true}");
+const handyid::Ed25519KeyPair keys = handyid::ed25519Keygen();
+const std::string signed_seed = handyid::seedSign(structured, keys.privateKey, "device-key");
+if (handyid::seedVerifyJson(signed_seed, keys.publicKey).find("\"valid\"") == std::string::npos ||
+    handyid::seedDecode(signed_seed, handyid::seedEncode(signed_seed, 42)) != 42) {
+    throw std::runtime_error("structured seed or signature failed");
+}
+```
+
+Complete API documentation (GitHub): https://github.com/FachengG/handyid/blob/main/bindings/cpp/README.md
+
+The C++ wrapper exposes the following optional features (disabled by default): `FeatureGenerator(seed, alphabet, minLength, maxLength, settingsJson)`, `capacityForOptions`, `capacityForOptions128`, `encodeWithFeatures`, `decodeWithFeatures`, `validCodeWithFeatures`, `validateChecksum`, `suggestCorrectionsJson`, profile helpers, Structured Seed helpers (`structureSeed`, `generateSeed`, `migrateLegacySeed`, `inspectSeedJson`, `seedEncode`, `seedDecode`, `seedValidate`) and optional Ed25519 helpers (`ed25519Keygen`, `seedSign`, `seedVerifyJson`, `seedRemoveSignature`). Settings JSON: `{"enhanced":true}`, `{"checksum":{"enabled":true}}`, etc. See [Optional Features](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.md).
+
 
 ## API summary
 
@@ -280,7 +306,6 @@ int main() {
 }
 ```
 
-
 ## Links
 
 - Repository and full docs: https://github.com/FachengG/handyid
@@ -291,7 +316,3 @@ int main() {
 ## License
 
 MIT License. Copyright (c) 2026 Facheng Guo.
-
-## Optional features and Structured Seeds (1.0.5, off by default)
-
-New features added by `handyid.hpp` (all off by default; behavior unchanged unless enabled): `FeatureGenerator(seed, alphabet, minLength, maxLength, settingsJson)`, `capacityForOptions`, `capacityForOptions128`, `encodeWithFeatures`, `decodeWithFeatures`, `validCodeWithFeatures`, `validateChecksum`, `suggestCorrectionsJson`, profile helpers, Structured Seed helpers (`structureSeed`, `generateSeed`, `migrateLegacySeed`, `inspectSeedJson`, `seedEncode`, `seedDecode`, `seedValidate`) and optional Ed25519 helpers (`ed25519Keygen`, `seedSign`, `seedVerifyJson`, `seedRemoveSignature`). Settings JSON: `{"enhanced":true}`, `{"checksum":{"enabled":true}}`, etc. See [Optional Features](../../docs/FEATURES.md).

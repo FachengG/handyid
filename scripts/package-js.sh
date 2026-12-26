@@ -3,7 +3,7 @@
 # Requires dist/wasm/handyid-js.wasm and dist/wasm/wasm_exec.js (run build-dist.sh first).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-1.0.0}"
+VERSION="${VERSION:-1.0.6}"
 VERSION="${VERSION#v}"
 STAGE="dist/npm/package"
 rm -rf "$STAGE"
@@ -15,8 +15,8 @@ cat > "$STAGE/package.json" <<JSON
 {
   "name": "handyid",
   "version": "${VERSION}",
-  "description": "Short, unambiguous, human-friendly deterministic identifiers with a Go-compiled WebAssembly core.",
-  "keywords": ["id", "identifier", "short-id", "human-friendly", "handwriting", "wasm", "webassembly", "typescript"],
+  "description": "Short, unambiguous, human-friendly deterministic identifiers with a Go-compiled WebAssembly core, optional checksum/readability, Structured Seeds, and Ed25519 signatures.",
+  "keywords": ["id", "identifier", "short-id", "human-friendly", "handwriting", "wasm", "webassembly", "typescript", "checksum", "structured-seed", "ed25519"],
   "homepage": "https://github.com/FachengG/handyid#readme",
   "repository": {
     "type": "git",

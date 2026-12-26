@@ -20,12 +20,11 @@ library and a plain C header.
 > delivery, maintenance, or inspection logs often rely on handwritten or copied IDs.
 > `handyid` minimizes human transcription error in these moments.
 
-## Pain points, needs, and practice
+## Why handyID
 
-Have you ever copied a unique ID by hand? Was it easy to read? Was it too long? Was it
-easy to copy or read wrong?
+Identifiers frequently pass through human hands: labels, delivery tickets, equipment plates, and inspection logs are copied, dictated, and retyped. A single misread or transposed character can direct staff to the wrong device, order, or record.
 
-### Pain points
+### Why we need it
 
 - **Misread field labels.** IoT device tags, farm equipment, takeaway tickets, clothing
   labels, and delivery or inspection slips are written, read aloud, and retyped by
@@ -38,7 +37,7 @@ easy to copy or read wrong?
 - **Unclear feedback.** Without the allowed alphabet and length range, a worker cannot
   tell whether a code was misread or is simply invalid.
 
-### Needs
+### Requirements
 
 - Short (4-character default), unambiguous, case-sensitive codes printed cleanly on
   labels and tickets.
@@ -49,7 +48,7 @@ easy to copy or read wrong?
   alphabet for manual-entry hints.
 - Custom alphabets and length bounds (`1..32`, int64-safe) persisted with stored IDs.
 
-### Practice
+### Recommended practice
 
 - **Provisioning/labeling:** encode a slot with the component's seed, print the code, and
   store the slot + seed + alphabet + length bounds.
@@ -136,6 +135,40 @@ int main(void) {
 - **Stateless & cross-language compatible** — verified against the frozen golden vectors
   (`testdata/format_v1_vectors.json`) shared with Go, Python, JS/TS, Java, C#, C++, CLI
   and WASI.
+
+### Optional features (off by default)
+
+Enhanced mode: `handyid_encode_with_features(seed, NULL, 0, 0, "{\"enhanced\":true}", slot, out, out_len)`.
+
+### Feature examples
+
+```c
+char code[64];
+if (handyid_encode_with_features("use-a-high-entropy-seed", NULL, 0, 0,
+                                 "{\"enhanced\":true}", 1, code, sizeof(code)) != HANDYID_OK) {
+    return 1;
+}
+long long slot = 0;
+if (handyid_decode_with_features("use-a-high-entropy-seed", NULL, 0, 0,
+                                 "{\"enhanced\":true}", code, &slot) != HANDYID_OK || slot != 1) {
+    return 1;
+}
+char structured[1024], pub[128], priv[128], signed_seed[2048], verify_json[2048];
+if (handyid_seed_structure("0123456789abcdef", NULL, 0, 0, "{\"enhanced\":true}",
+                           structured, sizeof(structured)) != HANDYID_OK ||
+    handyid_seed_keygen(pub, sizeof(pub), priv, sizeof(priv)) != HANDYID_OK ||
+    handyid_seed_sign(structured, priv, "device-key", signed_seed, sizeof(signed_seed)) != HANDYID_OK ||
+    handyid_seed_verify_json(signed_seed, pub, verify_json, sizeof(verify_json)) != HANDYID_OK) {
+    return 1;
+}
+```
+
+Complete API documentation (GitHub): https://github.com/FachengG/handyid/blob/main/bindings/c/README.md
+
+The C ABI exposes the following optional features (disabled by default): `handyid_capacity_for_options`, `handyid_capacity_for_options_128` (`high`/`low` int64 halves when > int64), `handyid_shuffled_alphabet_with_features`, `handyid_encode_with_features`, `handyid_decode_with_features`, `handyid_validate_code_with_features`, `handyid_validate_checksum`, `handyid_suggest_corrections_json`, profile functions, Structured Seed functions (`handyid_seed_structure/generate/migrate/inspect_json/encode/decode/validate`), and optional Ed25519 functions (`handyid_seed_keygen/sign/verify_json/remove_signature`).
+
+Feature settings are passed as JSON, e.g. `{"enhanced":true}` or `{"checksum":{"enabled":true,"version":1}}`; empty/NULL disables all features and matches original V1. See [handyid.h](handyid.h) and [Optional Features](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.md).
+
 
 ## API summary
 
@@ -343,7 +376,6 @@ int main(void) {
 }
 ```
 
-
 ## Links
 
 - Repository and full docs: https://github.com/FachengG/handyid
@@ -354,9 +386,3 @@ int main(void) {
 ## License
 
 MIT License. Copyright (c) 2026 Facheng Guo.
-
-## Optional features and Structured Seeds (1.0.5, off by default)
-
-New features added to the C ABI (all off by default; behavior unchanged unless enabled): `handyid_capacity_for_options`, `handyid_capacity_for_options_128` (`high`/`low` int64 halves when > int64), `handyid_shuffled_alphabet_with_features`, `handyid_encode_with_features`, `handyid_decode_with_features`, `handyid_validate_code_with_features`, `handyid_validate_checksum`, `handyid_suggest_corrections_json`, profile functions, Structured Seed functions (`handyid_seed_structure/generate/migrate/inspect_json/encode/decode/validate`), and optional Ed25519 functions (`handyid_seed_keygen/sign/verify_json/remove_signature`).
-
-Feature settings are passed as JSON, e.g. `{"enhanced":true}` or `{"checksum":{"enabled":true,"version":1}}`; empty/NULL disables all features and matches original V1. See [handyid.h](handyid.h) and [Optional Features](../../docs/FEATURES.md).
