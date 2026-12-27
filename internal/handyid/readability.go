@@ -14,20 +14,28 @@ import (
 // feature. It is disabled by default. When disabled, no filtering or mapping
 // change is applied and HandyID behaves exactly like the original format v1.
 //
-// When Enabled is true, readability rules constrain the encoded data symbols:
-//   - MaxConsecutiveSame limits consecutive identical characters (0 selects
-//     the default 2, so "RRR" is rejected while "RR" is allowed; set 1 to
-//     reject "RR" as well).
+// When Enabled is true, readability rules constrain the complete final
+// generated ID (the Data plus the checksum character when checksum is enabled;
+// without checksum the final ID is just the Data):
+//   - MaxConsecutiveSame limits consecutive identical characters in the whole
+//     final ID (0 selects the default 2, so "RRR" is rejected while "RR" is
+//     allowed; set 1 to reject "RR" as well).
 //   - MaxTotalOccurrencesPerCharacter limits how often one character may
-//     appear in the Data (0 = unlimited).
-//   - ForbiddenPatterns lists substrings that must not appear in Data.
-//   - CheckChecksumBoundary, when the checksum feature is enabled too, also
-//     applies the consecutive-repeat limit across the Data/Checksum boundary.
+//     appear in the whole final ID, including the checksum character (0 =
+//     unlimited).
+//   - ForbiddenPatterns lists substrings that must not appear anywhere in the
+//     whole final ID, including across the Data/Checksum boundary.
+//   - CheckChecksumBoundary is always effective whenever checksum is enabled:
+//     all readability checks cover the whole final ID, including the trailing
+//     checksum character. The option field remains for compatibility and to
+//     reject an explicit true when checksum is disabled.
 //
 // Readability uses a deterministic rank/unrank mapping over the constrained
-// Data space. The mapping is a bijection over valid Data strings and never
-// edits or replaces characters after encoding. Enabling readability can
-// reduce capacity.
+// final-ID space. The mapping is a bijection over valid final IDs: invalid
+// candidates (for example adjacent identical characters, forbidden patterns
+// crossing into the checksum, or occurrence overflows caused by the checksum)
+// are skipped in order and never emitted. It never edits or replaces
+// characters after encoding. Enabling readability can reduce capacity.
 type ReadabilityOptions struct {
 	Enabled                         bool     `json:"enabled,omitempty"`
 	MaxConsecutiveSame              int      `json:"max_consecutive_same,omitempty"`
@@ -143,20 +151,22 @@ type compressedKey struct {
 }
 
 type readabilityPlan struct {
-	options        ReadabilityOptions
-	alphabet       string
-	base           int
-	rawIndex       [256]int16
-	maxConsecutive int
-	maxOccurrences int // 0 = unlimited
-	checkBoundary  bool
-	table          *[20][20]byte // non-nil only when checksum feature enabled
-	ac             *readabilityAC
-	compressed     bool
-	widthCounts    []*big.Int
-	total          *big.Int
-	memoGeneral    map[readabilityDPKey]*big.Int
-	memoCompressed map[compressedKey]*big.Int
+	options                  ReadabilityOptions
+	alphabet                 string
+	base                     int
+	rawIndex                 [256]int16
+	maxConsecutive           int
+	maxOccurrences           int // 0 = unlimited
+	configuredMaxConsecutive int // original limit applied to full final IDs (including signatures)
+	configuredMaxOccurrences int // original occurrence limit (0 = unlimited)
+	checkBoundary            bool
+	table                    *[20][20]byte // non-nil only when checksum feature enabled
+	ac                       *readabilityAC
+	compressed               bool
+	widthCounts              []*big.Int
+	total                    *big.Int
+	memoGeneral              map[readabilityDPKey]*big.Int
+	memoCompressed           map[compressedKey]*big.Int
 }
 
 func newReadabilityPlan(options ReadabilityOptions, alphabet string, table *[20][20]byte,
@@ -172,33 +182,52 @@ func newReadabilityPlan(options ReadabilityOptions, alphabet string, table *[20]
 		return nil, fmt.Errorf("%w: max_consecutive_same must be >= 1 (got %d)",
 			ErrInvalidReadability, options.MaxConsecutiveSame)
 	}
+	configuredMaxConsecutive := maxConsecutive
 	if maxConsecutive > maxDataWidth+1 {
 		maxConsecutive = maxDataWidth + 1
+	}
+	// Readability checks constrain the complete final generated ID. Whenever
+	// checksum is enabled, every readability rule includes the checksum
+	// character, so boundary checking is always effective. The option field
+	// remains for compatibility and explicit misuse detection.
+	explicitBoundary := options.CheckChecksumBoundary
+	if table != nil {
+		options.CheckChecksumBoundary = true
 	}
 	maxOccurrences := options.MaxTotalOccurrencesPerCharacter
 	if maxOccurrences < 0 {
 		return nil, fmt.Errorf("%w: max_total_occurrences_per_character must be >= 0 (got %d)",
 			ErrInvalidReadability, maxOccurrences)
 	}
-	if maxOccurrences > maxDataWidth {
-		maxOccurrences = 0 // never binds
+	configuredMaxOccurrences := maxOccurrences
+	if configuredMaxOccurrences > maxDataWidth+1+MaxIDSignatureLength {
+		configuredMaxOccurrences = 0 // cannot bind even with a maximum-length signature
 	}
-	if options.CheckChecksumBoundary && table == nil {
+	maxFinalWidth := maxDataWidth
+	if table != nil {
+		maxFinalWidth++
+	}
+	if maxOccurrences > maxFinalWidth {
+		maxOccurrences = 0 // never binds on the unsigned core ID
+	}
+	if explicitBoundary && table == nil {
 		return nil, fmt.Errorf("%w: check_checksum_boundary requires the checksum feature to be enabled",
 			ErrInvalidReadability)
 	}
 	plan := &readabilityPlan{
-		options:        options.clone(),
-		alphabet:       alphabet,
-		base:           len(alphabet),
-		maxConsecutive: maxConsecutive,
-		maxOccurrences: maxOccurrences,
-		checkBoundary:  options.CheckChecksumBoundary,
-		table:          table,
-		widthCounts:    make([]*big.Int, maxDataWidth+1),
-		total:          new(big.Int),
-		memoGeneral:    make(map[readabilityDPKey]*big.Int),
-		memoCompressed: make(map[compressedKey]*big.Int),
+		options:                  options.clone(),
+		alphabet:                 alphabet,
+		base:                     len(alphabet),
+		maxConsecutive:           maxConsecutive,
+		maxOccurrences:           maxOccurrences,
+		configuredMaxConsecutive: configuredMaxConsecutive,
+		configuredMaxOccurrences: configuredMaxOccurrences,
+		checkBoundary:            options.CheckChecksumBoundary,
+		table:                    table,
+		widthCounts:              make([]*big.Int, maxDataWidth+1),
+		total:                    new(big.Int),
+		memoGeneral:              make(map[readabilityDPKey]*big.Int),
+		memoCompressed:           make(map[compressedKey]*big.Int),
 	}
 	for i := range plan.rawIndex {
 		plan.rawIndex[i] = -1
@@ -273,8 +302,23 @@ func (p *readabilityPlan) countGeneral(rem, lastRaw, runLen, acState, checksumSt
 	var result *big.Int
 	if rem == 0 {
 		valid := true
-		if p.checkBoundary && lastRaw >= 0 && lastRaw == checksumState && runLen+1 > p.maxConsecutive {
-			valid = false
+		if p.checkBoundary {
+			checksumRaw := checksumState
+			if checksumRaw < 0 || checksumRaw >= p.base {
+				valid = false
+			}
+			if valid && lastRaw == checksumRaw && runLen+1 > p.maxConsecutive {
+				valid = false
+			}
+			if valid && p.maxOccurrences > 0 && int(counts[checksumRaw]) >= p.maxOccurrences {
+				valid = false
+			}
+			if valid && p.ac != nil {
+				nextAC := p.ac.next[acState][checksumRaw]
+				if p.ac.terminal[nextAC] {
+					valid = false
+				}
+			}
 		}
 		result = big.NewInt(1)
 		if !valid {
@@ -352,9 +396,10 @@ func (p *readabilityPlan) countCompressed(rem, lastCap, runLen int, hist string)
 	return result
 }
 
-// check verifies a Data string (and optionally the checksum boundary)
-// against the readability rules. checksum may be 0 when checksum is disabled.
-func (p *readabilityPlan) check(data []byte, checksum byte) error {
+// checkWholeIDString verifies an entire generated ID string against every
+// configured readability rule using the caller's original limits. This covers
+// data, checksum, and any appended signature/tag characters.
+func (p *readabilityPlan) checkWholeIDString(code string) error {
 	if p == nil {
 		return nil
 	}
@@ -362,19 +407,22 @@ func (p *readabilityPlan) check(data []byte, checksum byte) error {
 	lastRaw := -1
 	runLen := 0
 	acState := 0
-	for i := 0; i < len(data); i++ {
-		raw := int(p.rawIndex[data[i]])
+	maxConsecutive := p.configuredMaxConsecutive
+	maxOccurrences := p.configuredMaxOccurrences
+	for i := 0; i < len(code); i++ {
+		ch := code[i]
+		raw := int(p.rawIndex[ch])
 		if raw < 0 {
-			return fmt.Errorf("%w: character %q is outside the alphabet", ErrReadabilityViolation, data[i])
+			return fmt.Errorf("%w: character %q is outside the alphabet", ErrReadabilityViolation, ch)
 		}
-		if p.maxOccurrences > 0 && int(counts[raw]) >= p.maxOccurrences {
+		if maxOccurrences > 0 && int(counts[raw]) >= maxOccurrences {
 			return fmt.Errorf("%w: character %q exceeds maximum occurrences %d",
-				ErrReadabilityViolation, data[i], p.maxOccurrences)
+				ErrReadabilityViolation, ch, maxOccurrences)
 		}
 		if lastRaw == raw {
-			if runLen >= p.maxConsecutive {
+			if runLen >= maxConsecutive {
 				return fmt.Errorf("%w: character %q repeats more than %d times consecutively",
-					ErrReadabilityViolation, data[i], p.maxConsecutive)
+					ErrReadabilityViolation, ch, maxConsecutive)
 			}
 			runLen++
 		} else {
@@ -390,18 +438,23 @@ func (p *readabilityPlan) check(data []byte, checksum byte) error {
 		}
 		counts[raw]++
 	}
-	if p.checkBoundary && len(data) > 0 {
-		checksumRaw := int(p.rawIndex[checksum])
-		if checksumRaw < 0 {
-			return fmt.Errorf("%w: checksum character %q is outside the alphabet",
-				ErrReadabilityViolation, checksum)
-		}
-		if lastRaw == checksumRaw && runLen+1 > p.maxConsecutive {
-			return fmt.Errorf("%w: checksum character %q extends a run of %d identical characters",
-				ErrReadabilityViolation, checksum, runLen)
-		}
-	}
 	return nil
+}
+
+// check verifies the complete final ID (Data plus the checksum character when
+// checksum is enabled) against all readability rules. checksum may be 0 when
+// checksum is disabled.
+func (p *readabilityPlan) check(data []byte, checksum byte) error {
+	if p == nil {
+		return nil
+	}
+	if p.checkBoundary {
+		full := make([]byte, 0, len(data)+1)
+		full = append(full, data...)
+		full = append(full, checksum)
+		return p.checkWholeIDString(string(full))
+	}
+	return p.checkWholeIDString(string(data))
 }
 
 type readabilityState struct {

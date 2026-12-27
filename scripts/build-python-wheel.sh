@@ -4,7 +4,7 @@
 # to package a cross-built library (for example linux-arm64 from an amd64 runner).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-1.0.6}"
+VERSION="${VERSION:-1.0.8}"
 VERSION="${VERSION#v}"
 GO="${GO:-go}"
 GOOS="${GOOS:-$("$GO" env GOOS)}"

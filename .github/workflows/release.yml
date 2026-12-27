@@ -52,6 +52,9 @@ jobs:
         run: |
           go test -run '^$' -fuzz=FuzzEncodeDecodeRoundTrip -fuzztime=10s ./tests
           go test -run '^$' -fuzz=FuzzDecodeSlot -fuzztime=10s ./tests
+          go test -run '^$' -fuzz=FuzzStructuredSeedParse -fuzztime=5s ./tests
+          go test -run '^$' -fuzz=FuzzFeatureSettingsJSON -fuzztime=5s ./tests
+          go test -run '^$' -fuzz=FuzzSignedIDVerify -fuzztime=5s ./tests
       - name: Build distributions
         env:
           VERSION: ${{ github.event.inputs.version || github.ref_name }}
@@ -77,6 +80,10 @@ jobs:
           ./scripts/build-python-wheel.sh
           GOOS=linux GOARCH=arm64 LIB_PATH=dist/c/linux-arm64/libhandyid.so PYTHON_PLATFORM_TAG=manylinux_2_39_aarch64 \
             ./scripts/build-python-wheel.sh
+      - name: Packaged artifact smoke tests
+        env:
+          VERSION: ${{ github.event.inputs.version || github.ref_name }}
+        run: ./scripts/test-artifacts.sh
       - uses: actions/upload-artifact@v7
         with:
           name: release-linux

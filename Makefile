@@ -1,7 +1,7 @@
 GO ?= go
 FUZZTIME ?= 10s
 
-.PHONY: test race lint fuzz bench dist test-bindings clean
+.PHONY: test race lint fuzz bench dist test-bindings test-artifacts clean
 
 test:
 	$(GO) test ./...
@@ -26,6 +26,9 @@ dist:
 # Run available cross-language parity tests against dist/.
 test-bindings:
 	./scripts/test-bindings.sh
+
+test-artifacts:
+	./scripts/test-artifacts.sh
 
 clean:
 	rm -rf dist

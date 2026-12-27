@@ -1,0 +1,27 @@
+name: fuzz
+
+on:
+  schedule:
+    - cron: "30 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+      - name: Deep fuzz pass
+        run: |
+          go test -run '^$' -fuzz=FuzzEncodeDecodeRoundTrip -fuzztime=90s ./tests
+          go test -run '^$' -fuzz=FuzzDecodeSlot -fuzztime=90s ./tests
+          go test -run '^$' -fuzz=FuzzStructuredSeedParse -fuzztime=60s ./tests
+          go test -run '^$' -fuzz=FuzzFeatureSettingsJSON -fuzztime=60s ./tests
+          go test -run '^$' -fuzz=FuzzSignedIDVerify -fuzztime=60s ./tests

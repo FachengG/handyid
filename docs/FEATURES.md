@@ -77,11 +77,13 @@ Config JSON/C ABI settings: `{"checksum":{"enabled":true,"version":1}}`.
 
 Options: `ReadabilityOptions` / JSON `{"readability":{"enabled":true,"max_consecutive_same":2,"max_total_occurrences_per_character":0,"forbidden_patterns":["RRR"],"check_checksum_boundary":false}}`.
 
-- `max_consecutive_same`: maximum run of identical characters in data; 0 selects default 2 (so `RRR` forbidden, `RR` allowed). Set `1` to forbid adjacent equal characters.
-- `max_total_occurrences_per_character`: per-character limit in data (0 = unlimited).
-- `forbidden_patterns`: substrings forbidden in data; characters must belong to the alphabet; patterns are sorted/deduplicated in canonical config.
-- `check_checksum_boundary`: requires checksum feature; extends consecutive-run checking across data/checksum boundary (Enhanced forces true and `max_consecutive_same=1`, covering the entire final ID).
-- Implementation: deterministic rank/unrank over the constrained Data space using finite-state DP/Aho-Corasick automaton + affine bijection over valid ranks. No rejection sampling, no post-generation character edits, no collisions. Capacity is the sum of exact per-width valid-string counts. Zero-capacity segment returns `readability_capacity`. A constraint with `max_occurrences` + no patterns + no boundary uses a symmetric compressed DP; other combinations use general state DP.
+All readability checks apply to the **complete final generated ID** (the data characters plus the trailing checksum character when checksum is enabled), not only to the data segment. When checksum is disabled the final ID is the data segment.
+
+- `max_consecutive_same`: maximum run of identical characters across the whole final ID; 0 selects default 2 (so `RRR` forbidden, `RR` allowed). Set `1` to forbid adjacent equal characters anywhere in the final ID, including the data/checksum boundary.
+- `max_total_occurrences_per_character`: per-character limit across the whole final ID, including the checksum character (0 = unlimited).
+- `forbidden_patterns`: substrings forbidden anywhere in the whole final ID, including patterns ending at or crossing into the checksum character; characters must belong to the alphabet; patterns are sorted/deduplicated in canonical config.
+- `check_checksum_boundary`: retained for compatibility (explicit true without checksum is rejected). Whenever checksum and readability are enabled, all readability checks automatically cover the checksum character, so omitting or setting this field to false never weakens the whole-ID constraint. Enhanced sets `max_consecutive_same=1` and covers the whole final ID as well.
+- Implementation: deterministic rank/unrank over the constrained **valid final-ID space** using finite-state DP/Aho-Corasick automaton + affine bijection over valid ranks. Candidates that violate any rule (adjacent duplicates at the data/checksum boundary, a forbidden pattern completed by the checksum, or an occurrence limit exceeded because of the checksum) are skipped during deterministic enumeration, but valid final IDs are assigned contiguous ranks and the mapping remains a bijection: `decode(encode(slot)) == slot` with no database lookup and no retry loop. No rejection sampling and no post-generation character edits. Capacity is the sum of exact per-width valid-string counts. Zero-capacity segment returns `readability_capacity`; a slot beyond capacity returns `exhausted`. A constraint with `max_occurrences` + no patterns + no checksum boundary uses a symmetric compressed DP; other combinations use general state DP. Cryptographic mode permutes ranks over the same valid-ID set; Ed25519 signatures are attached only to Structured Seeds and never change or append to IDs, so generated IDs with signing enabled still satisfy all readability rules.
 
 ## Candidate Corrections (explicit only)
 
@@ -152,6 +154,62 @@ Key handling:
 Verification states (`VerifySignature` / `seed verify` / `SeedVerifyJson`): `unsigned` (no signature, not an error), `signed_not_verified` (signed, no trusted public key supplied; error `trusted_public_key_required`), `valid`, `invalid` (wrong key or modified content; error `signature_verification_failed`), plus parser errors `unsupported_signature_algorithm`, `unsupported_signature_version`, `malformed_signature_block`. Never silently downgrade invalid/unsupported signed seed to unsigned. CLI encode/decode with signed seed requires `-signature-public-key` unless explicit `-allow-unverified-signature`; invalid signatures always fail. `seed remove-signature` is explicit and warns provenance proof is removed. Signing/re-signing/removing signature/key rotation does not change IDs.
 
 Security boundaries: Ed25519 does not encrypt the seed; anyone with seed material can use it; valid signature proves possession of the matching private key, not real-world identity; SHA-256 and checksum are not authentication. HKDF-SHA-256 uses HMAC-SHA-256 internally for key derivation, but there is no separate HMAC Authentication Tag and no extra authenticating ID characters or ID length increase.
+
+## Short Producer Signature (ID tag; opt-in, online verification)
+
+The short producer signature is an optional, **disabled-by-default** feature (`Options.Signature` / JSON `{"signature":{"enabled":true,"length":4,"placement":"after_checksum"}}`) that adds a fixed-length **tag** to the generated ID. When it is nil or `enabled=false`, existing Basic/Enhanced outputs, capacity, `Generator.Format` zeros, Structured Seed canonical configuration bytes/digests, and legacy seeds are unchanged. It is a keyed HMAC-SHA-256 hash-ring bucket, not a full asymmetric signature, and is intended for server-side/online verification with strict rate limiting (for example reject/ban a client after 10 failed attempts).
+
+### Layout and configuration
+
+With `unid` = encoded data part, the supported final layouts are:
+
+| Configuration | Final generated ID |
+| --- | --- |
+| neither | `unid` |
+| checksum only | `unid + checksum` |
+| signature only | `unid + sign` |
+| both, `placement = "after_checksum"` (default) | `unid + checksum + sign` |
+| both, `placement = "before_checksum"` | `unid + sign + checksum` |
+
+- **Checksum and signature each depend only on `unid`**: the checksum is the existing Damm check symbol computed from unid, and the signature HMAC input contains `unid` only (never checksum or placement). Their values are therefore independent of each other and of placement.
+- `SignatureOptions`: `Enabled bool`, `Length int` (`0` = default `4`; valid `1..32`), `Placement string` (`""` = `after_checksum`; `after_checksum` or `before_checksum`; `before_checksum` requires checksum enabled).
+- **Structured Seed persistence / forward compatibility**: the chosen layout is stored as `features.signature = {"enabled":true,"length":N,"placement":"..."}` so decoding can recover the layout. The field is omitted entirely when the signature feature is disabled; existing Structured Seeds without it parse unchanged and keep byte-identical canonical configuration/digests. Old versions reject the new field rather than misinterpreting it. The signing key is never stored in Options or Structured Seeds.
+- `Generator.Format()` reports `SignatureEnabled`, `SignatureAlgorithm`, `SignatureLength`, and `SignaturePlacement`.
+- `Options.MinLength`/`MaxLength` still bound the unsigned core length (`unid`, plus checksum when enabled); the signature tag adds `SignatureLength` characters to the final total length.
+
+### Whole-ID readability and algorithmic tag selection (no brute force)
+
+All readability rules (`max_consecutive_same`, `max_total_occurrences_per_character`, `forbidden_patterns`) apply to the complete final generated string in the configured order, including:
+
+- `unid` start/internal/end;
+- the `unid` ↔ `checksum` boundary (`after_checksum`);
+- the `checksum` ↔ `sign` boundary (`after_checksum`);
+- the `unid` ↔ `sign` boundary and `sign` ↔ `checksum` boundary (`before_checksum`);
+- all positions inside the signature tag through its final character.
+
+Tag selection is an exact DP rank/unrank calculation, not a brute-force scan:
+
+1. Derive the hash-ring bucket `start = HMAC-SHA-256(key, domain || algorithm || version || length || unid) mod base^length`.
+2. Compute `C`, the exact number of readability-valid length-`Length` tag strings for the configured layout, prefix state, and (for `before_checksum`) fixed trailing checksum. `C` counts valid continuations of the already-consumed prefix while enforcing boundary adjacency, consecutive runs, occurrence limits, forbidden patterns crossing into the tag/checksum, and tag/checksum internal rules. `C` is computed by memoized finite-state DP (with a symmetric compressed DP where applicable).
+3. Map the bucket into the valid suffix space with `index = start mod C`, then `tag = Unrank_C(index)` using the configured alphabet order. Invalid tag positions (for example adjacent duplicates or boundary collisions) are skipped globally by ranking—equivalent to jumping to the next valid position without linear probing.
+4. If `C == 0` (the rules leave no valid tag suffix of the configured length), return `ErrIDSignatureExhausted` (`id_signature_exhausted`) instead of emitting an invalid ID.
+
+Verification splits the fixed-length suffix according to the stored layout, validates the core/checksum and complete final-ID readability, repeats the same deterministic bucket → rank/unrank calculation from the key and `unid` alone, and compares the tag in constant time. It needs no database, no stored offset/nonce, and is stable across processes.
+
+### API and CLI
+
+- Go API: `Generator.SignSlot(slot, key)`, `Generator.SignSlotBig(slotBig, key)`, `Generator.VerifySignedID(code, key)`, `Generator.DecodeSignedSlot(code, key)`, `Generator.DecodeSignedSlotBig(code, key)`. The signature length and placement come from `Options.Signature`. When this feature is enabled, unsigned `EncodeSlot`/`DecodeSlot` return `ErrIDSignatureKeyRequired`; use the signed methods.
+- `VerifiedSignedID` carries `Code`, `Unid`, `Checksum`, `Core` (`unid+checksum`), `Tag`, and `Slot`.
+- Key: shared producer key of at least 16 bytes (32 random bytes recommended), separate from seeds and Ed25519 keys; key management and attempt limits/bans are the application's responsibility.
+- CLI: `handyid encode ... -producer-key KEY [-producer-signature-length N] [-producer-signature-placement after_checksum|before_checksum]` produces a signed ID; `handyid decode ... -producer-key KEY [-producer-signature-length N] [-producer-signature-placement ...]` verifies and recovers the slot. `KEY` accepts base64url, base64, or hex. `-producer-signature-length/-placement` require `-producer-key`; profile files are not combined with `-producer-key`.
+
+### Security strength and offline verification (important)
+
+Tag entropy is at most `min(256, log2(C)) <= min(256, length * log2(base))` bits (`base` = alphabet size); readability constraints can reduce `C` below `base^length`.
+
+- The default **4 characters** over default base 20 has at most `20^4 = 160,000` buckets, about **17.3 bits** (3 chars: 8,000, about 13.0 bits). It is intended only as a lightweight **source/provenance check** for online verification with strict attempt limits/banning. It is **not** adequate for offline verification and is not attack prevention by itself.
+- For **safe offline verification with adequate brute-force complexity**, require at least **128 bits** of tag entropy: `length >= ceil(128 / log2(base))`. With default base 20 this is **30 characters** (`20^30 ≈ 2^129.7`; 29 characters is ~125.3 bits, below 128); base 32 needs 26 characters (`2^130`); base 64 needs 22 characters (`2^132`). Readability constraints may reduce `C` and therefore effective bits slightly; choose a longer length if exact 128-bit margin is required. The HMAC-SHA-256 tag has at most 256 bits of entropy; max length is 32, so alphabets of size >= 16 can reach 128 bits within the supported range.
+- Defending against online attacks (repeated guesses, credential stuffing, replay, rate limiting, banning after N failures) is a **separate topic** from tag length; use a strong shared key, TLS, expiry/replay controls, and strict rate limits/bans regardless of length.
 
 ## CLI Summary
 

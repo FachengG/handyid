@@ -109,3 +109,123 @@ func FuzzDecodeSlot(f *testing.F) {
 		}
 	})
 }
+
+// FuzzStructuredSeedParse ensures arbitrary seed-like strings can never panic
+// the parser and that any accepted Structured Seed round-trips canonically,
+// verifies its digest, and yields consistent Options/Generator state.
+func FuzzStructuredSeedParse(f *testing.F) {
+	seed, err := StructureSeed("0123456789abcdef0123456789abcdef", EnhancedOptions())
+	if err != nil {
+		f.Fatalf("seed setup: %v", err)
+	}
+	valid := seed.String()
+	parts := strings.Split(valid, ".")
+	for _, sample := range []string{
+		"", "a.b", "rand.HIDSEED1.bad.hash", valid,
+		valid + ".trailing", strings.Replace(valid, ".", "..", 1),
+		parts[0] + "." + parts[1] + "." + parts[2] + "." + strings.Repeat("0", len(parts[3])),
+	} {
+		f.Add(sample)
+	}
+	f.Fuzz(func(t *testing.T, input string) {
+		if len(input) > 4096 {
+			t.Skip()
+		}
+		parsed, err := ParseStructuredSeed(input)
+		if err != nil {
+			return
+		}
+		if err := parsed.Verify(); err != nil {
+			t.Fatalf("accepted seed %q failed Verify: %v", input, err)
+		}
+		if parsed.String() != input {
+			t.Fatalf("accepted seed did not round-trip canonically: got %q want %q", parsed.String(), input)
+		}
+		_ = parsed.Configuration()
+		_ = parsed.Options()
+		_, _ = parsed.Generator()
+	})
+}
+
+// FuzzFeatureSettingsJSON ensures arbitrary JSON-like settings never panic the
+// parser and that valid parsed settings either construct a generator or return
+// a controlled validation error.
+func FuzzFeatureSettingsJSON(f *testing.F) {
+	for _, sample := range []string{
+		``, `{}`, `{"enhanced":true}`, `{"checksum":{"enabled":true,"version":1}}`,
+		`{"readability":{"enabled":true,"max_consecutive_same":1}}`,
+		`{"cryptographic":true}`, `{"signature":{"enabled":true,"length":4}}`,
+		`{"signature":{"enabled":true,"length":0,"placement":"before_checksum"}}`,
+		`{"signature":{"enabled":false}}`, `null`, `{"unknown":1}`,
+	} {
+		f.Add(sample)
+	}
+	f.Fuzz(func(t *testing.T, settings string) {
+		if len(settings) > 4096 {
+			t.Skip()
+		}
+		options, err := ParseFeatureSettingsJSON(settings)
+		if err != nil {
+			return
+		}
+		generator, err := NewWithOptions("fuzz-feature-settings-seed", options)
+		if err != nil || generator == nil {
+			return
+		}
+		// Constructing with a valid configuration must not panic on either an
+		// unsigned or signature-configured encode call.
+		_, _ = generator.EncodeSlot(1)
+		if options.Signature != nil && options.Signature.Enabled {
+			if _, err := generator.SignSlot(1, []byte("0123456789abcdef0123456789abcdef")); err != nil {
+				// Exhausted/impossible readability combinations are controlled errors.
+				if !errors.Is(err, ErrIDSignatureExhausted) && !errors.Is(err, ErrReadabilityCapacity) {
+					if !errors.Is(err, ErrSignatureNotEnabled) && !errors.Is(err, ErrIDSignatureKeyRequired) {
+						t.Fatalf("unexpected SignSlot error for valid parsed settings: %v", err)
+					}
+				}
+			}
+		}
+	})
+}
+
+// FuzzSignedIDVerify ensures arbitrary signed-code inputs never panic
+// verification and that any successful verification is consistent and
+// repeatable.
+func FuzzSignedIDVerify(f *testing.F) {
+	key := []byte("0123456789abcdef0123456789abcdef")
+	options := EnhancedOptions()
+	options.Signature = &SignatureOptions{Enabled: true, Length: 4}
+	generator, err := NewWithOptions("fuzz-signed-seed", options)
+	if err != nil {
+		f.Fatalf("signed setup: %v", err)
+	}
+	valid, err := generator.SignSlot(42, key)
+	if err != nil {
+		f.Fatalf("signed encode setup: %v", err)
+	}
+	for _, sample := range []string{valid, "", "y4PR", valid[:len(valid)-1], valid + "3", strings.Repeat("3", 200)} {
+		f.Add(sample)
+	}
+	f.Fuzz(func(t *testing.T, code string) {
+		if len(code) > 512 {
+			t.Skip()
+		}
+		result, err := generator.VerifySignedID(code, key)
+		if err != nil {
+			if !errors.Is(err, ErrIDSignatureVerificationFailed) {
+				t.Fatalf("unexpected VerifySignedID error for %q: %v", code, err)
+			}
+			return
+		}
+		if result.Code != code || result.Core != result.Unid+result.Checksum {
+			t.Fatalf("inconsistent verified result for %q: %+v", code, result)
+		}
+		if result.Slot == nil || result.Slot.Sign() <= 0 || result.Slot.Cmp(generator.TotalSlotsBig()) > 0 {
+			t.Fatalf("verified slot out of range for %q: %v", code, result.Slot)
+		}
+		again, err := generator.VerifySignedID(code, key)
+		if err != nil || again.Slot.Cmp(result.Slot) != 0 || again.Tag != result.Tag {
+			t.Fatalf("verification not deterministic for %q: %+v, %v", code, again, err)
+		}
+	})
+}

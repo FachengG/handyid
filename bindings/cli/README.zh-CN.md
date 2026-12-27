@@ -62,9 +62,16 @@ handyid validate -seed 42 -code JaD3x
 
 ## 支持的平台
 
-- 原生二进制：macOS (darwin)、Linux、Windows；amd64（Intel）和 arm64（Apple
-  Silicon / ARM）
-- 每个版本支持当前主流的操作系统版本（macOS、Linux、Windows）；更旧的平台可从源码构建：
+- 广泛的 OS 平台原生静态 CLI 二进制矩阵，CPU 仅支持 amd64 / arm64：
+  - macOS / darwin：amd64（Intel）、arm64（Apple Silicon）
+  - Linux：amd64、arm64
+  - Windows：amd64、arm64
+  - FreeBSD：amd64、arm64
+  - OpenBSD：amd64、arm64
+  - NetBSD：amd64、arm64
+  - Solaris amd64、illumos amd64、DragonFly BSD amd64
+- 每个发布 zip 包含对应平台二进制和文档；release 打包步骤会校验
+  `BUILD-INFO.txt` 中记录的所有 CLI 目标均已产出；更旧的平台可从源码构建：
   https://github.com/FachengG/handyid
 
 ## 发布 zip 包布局
@@ -77,19 +84,35 @@ handyid-cli-<version>-<os>-<arch>/
   README.zh-CN.md
 ```
 
-## 命令
+## 命令与可发现性
 
 ```text
 handyid encode    -seed SEED -slot N [-alphabet ALPHABET] [-min-length N] [-max-length N]
 handyid decode    -seed SEED -code CODE [-alphabet ALPHABET] [-min-length N] [-max-length N]
 handyid validate  -seed SEED -code CODE [-trim] [-alphabet ALPHABET] [-min-length N] [-max-length N]
+handyid suggest-corrections -code CODE [...]
+handyid seed generate|migrate|inspect|keygen|sign|verify|remove-signature [...]
 handyid alphabet  -seed SEED [-alphabet ALPHABET] [-min-length N] [-max-length N]
 handyid normalize -code CODE
 handyid version
+handyid help [COMMAND]             # 或 handyid <command> -h / --help
 ```
 
-每个子命令向 stdout 输出一个 JSON 对象。`decode` 和 `validate` 同时包含 `slot`（数字）
-和 `slot_text`（十进制字符串），方便 JavaScript 调用方在超过 2^53 时避免精度损失。
+每个成功子命令向 stdout 输出一个 JSON 对象；用法/库错误输出 JSON 错误对象到 stderr
+并分别使用退出码 `2`/`1`。`decode` 和 `validate` 同时包含 `slot`（数字）与
+`slot_text`（十进制字符串），方便 JavaScript 调用方在超过 2^53 时避免精度损失。
+`handyid help`、`handyid <command> -h` 与 `handyid seed <subcommand> -h` 以人类可读
+格式向 stdout 输出标志与示例（退出码 0），方便脚本和 AI Agent 查看能力；CLI 不使用
+交互式提示。
+
+示例：
+
+```bash
+handyid --help
+handyid help encode
+handyid help seed sign
+handyid seed sign -h
+```
 
 ## 示例
 
@@ -113,7 +136,7 @@ handyid normalize -code ' 57DF '
 # {"code":"57DF","ok":true}
 
 handyid version
-# {"build_version":"v1.0.7","format_version":1,"go_version":"go1.27.x","name":"handyid"}
+# {"build_version":"v1.0.8","format_version":1,"go_version":"go1.27.x","name":"handyid"}
 ```
 
 自定义字母表和长度范围的用法与 Go API 相同：
@@ -191,7 +214,7 @@ handyid seed verify -seed "$SIGNED" -public-key "$PUBLIC"
 
 完整 API 文档（GitHub）：https://github.com/FachengG/handyid/blob/main/bindings/cli/README.zh-CN.md
 
-以下可选功能默认关闭：`-checksum`、`-checksum-version`、`-enhanced`、`-cryptographic`、`-readability`、`-max-consecutive-same`、`-max-occurrences`、`-forbidden-pattern`、`-check-checksum-boundary`、`-structured-seed`、`-profile-file`、`-key-id`、`-signature-public-key`、`-allow-unverified-signature`。
+以下可选功能默认关闭：`-checksum`、`-checksum-version`、`-enhanced`、`-cryptographic`、`-readability`、`-max-consecutive-same`、`-max-occurrences`、`-forbidden-pattern`、`-check-checksum-boundary`、`-structured-seed`、`-profile-file`、`-key-id`、`-signature-public-key`、`-allow-unverified-signature`、`-producer-key`、`-producer-signature-length`、`-producer-signature-placement`。
 
 其他命令：`suggest-corrections`、`seed generate|migrate|inspect|keygen|sign|verify|remove-signature`。启用 checksum 时长度参数表示包含校验位的最终总长度。详见 [可选功能文档](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.zh-CN.md)。
 

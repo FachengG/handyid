@@ -184,6 +184,11 @@ type Options struct {
 	// length 4..16, and all rules stored in Structured Seeds. The zero value
 	// (false) is the Basic profile with all optional features disabled.
 	Enhanced bool
+	// Signature optionally enables the short producer signature (ID tag) and
+	// stores its layout (length and placement relative to checksum). The
+	// signing key is never part of Options or Structured Seeds; pass it to
+	// SignSlot/VerifySignedID. Nil or Enabled=false keeps existing behavior.
+	Signature *SignatureOptions
 	// Cryptographic enables the optional Cryptographic mode (disabled by
 	// default). It keeps the format v1 external layout, alphabet, length
 	// segments, checksum, readability and Structured Seed behavior, but
@@ -236,7 +241,9 @@ type Format struct {
 	// ForbiddenPatternsCount is the number of configured forbidden patterns.
 	ForbiddenPatternsCount int
 	// CheckChecksumBoundary reports whether consecutive-repeat checks include
-	// the Data/Checksum boundary.
+	// the Data/Checksum boundary. It is always true when checksum and
+	// MaxConsecutiveSame are enabled, because the check applies to the whole
+	// final generated ID.
 	CheckChecksumBoundary bool
 	// Enhanced reports whether the fixed Enhanced profile is active.
 	Enhanced bool
@@ -254,6 +261,17 @@ type Format struct {
 	// CryptographicDomainBits is n = ceil(log2(N)) for the enclosing binary
 	// FF1 domain when Cryptographic mode is active, or 0 when disabled.
 	CryptographicDomainBits int
+	// SignatureEnabled reports whether the short producer signature feature is
+	// enabled by Options.
+	SignatureEnabled bool
+	// SignatureAlgorithm is the short signature construction identifier
+	// ("hmac-sha256-hash-ring-v1"), or empty when disabled.
+	SignatureAlgorithm string
+	// SignatureLength is the configured tag length in characters (1..32).
+	SignatureLength int
+	// SignaturePlacement is "after_checksum" (default) or "before_checksum"
+	// when checksum and signature are both enabled.
+	SignaturePlacement string
 	// TotalSlotsText is the decimal capacity when it exceeds int64 (empty for
 	// original format v1, where TotalSlots is always exact).
 	TotalSlotsText string
@@ -304,9 +322,10 @@ type Generator struct {
 	features *featureConfig
 	// featureTotal is the arbitrary-precision capacity when features are on.
 	featureTotal *big.Int
-	// crypto is the FF1 cipher used by the optional Cryptographic mode; nil
-	// unless Cryptographic mode is enabled.
-	crypto *ff1Cipher
+	// crypto is the format-preserving permutation used by the optional
+	// Cryptographic mode (backed by internal/ff1); nil unless Cryptographic
+	// mode is enabled.
+	crypto ff1Permutation
 	// cryptoBits is n = ceil(log2(N)) for the enclosing binary FF1 domain.
 	cryptoBits int
 }
@@ -739,6 +758,9 @@ func (g *Generator) Validator() *Validator {
 // rendered as fixed-width base-N digits over the shuffled alphabet.
 func (g *Generator) EncodeSlot(slot int64) (string, error) {
 	if g.features != nil {
+		if g.features.signatureEnabled {
+			return "", ErrIDSignatureKeyRequired
+		}
 		return g.encodeFeatureSlot(slot)
 	}
 	if slot < 1 || slot > g.total {
@@ -796,6 +818,9 @@ func (g *Generator) EncodeSlot(slot int64) (string, error) {
 // [Normalize] first or use [Validator.ValidateInput].
 func (g *Generator) DecodeSlot(code string) (int64, error) {
 	if g.features != nil {
+		if g.features.signatureEnabled {
+			return 0, ErrIDSignatureKeyRequired
+		}
 		return g.decodeFeatureSlot(code)
 	}
 	// Reject lengths outside the configured bounds before interface{} arithmetic.

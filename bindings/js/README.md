@@ -147,18 +147,24 @@ const slot: bigint = handyid.decode("42", code); // 42n
 
 ### Browser
 
-The npm package bundles `handyid-js.wasm` and `wasm_exec.js` next to the ESM module, and
-`loadHandyID()` finds them automatically when they are served from the same directory as
-`handyid.mjs`. You can also point at custom URLs:
+The library makes no network requests. Load `handyid-js.wasm` with your application's
+asset loader (or your own request) and pass the resulting bytes as `wasmBytes`.
+`wasm_exec.js` is imported from the package by default; `wasmExecURL` can override its
+location, and `wasmURL` is only used for Node.js file loading:
 
 ```js
+const wasmResponse = await fetch("/wasm/handyid-js.wasm");
+const wasmBytes = new Uint8Array(await wasmResponse.arrayBuffer());
 const handyid = await loadHandyID({
-  wasmURL: "/wasm/handyid-js.wasm",
-  wasmExecURL: "/wasm/wasm_exec.js",
+  wasmBytes,
+  // optional: wasmExecURL: "/wasm/wasm_exec.js",
 });
 ```
 
-Only one initialized WASM instance is cached per ES module instance.
+Only one initialized WASM instance is cached per ES module instance. Passing bytes
+explicitly keeps the wrapper free of network primitives (`fetch`, XHR, WebSocket); this
+least-privilege choice reduces the vulnerability surface and avoids network-access
+capability flags from package security scanners.
 
 ## Features
 
@@ -467,10 +473,10 @@ Every exposed member and error code is shown below.
 ```js
 import { loadHandyID, HandyIDError } from "handyid";
 
-// loadHandyID(options?) — defaults find bundled wasm/exec; custom URLs supported
+// loadHandyID(options?) — Node finds bundled wasm/exec by default; browsers pass wasmBytes
 const handyid = await loadHandyID();
 // const handyid = await loadHandyID({
-//   wasmURL: "/wasm/handyid-js.wasm",
+//   wasmBytes, // Uint8Array/ArrayBuffer of handyid-js.wasm (required in browsers)
 //   wasmExecURL: "/wasm/wasm_exec.js",
 // });
 

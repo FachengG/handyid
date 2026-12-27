@@ -92,7 +92,9 @@ fi
 
 if command -v dotnet >/dev/null 2>&1; then
   echo "==> csharp"
-  HANDYID_LIBRARY="$LIB" dotnet run --project bindings/csharp/tests/HandyId.Tests.csproj -c Release
+  dotnet build bindings/csharp/tests/HandyId.Tests.csproj -c Release -o "$TMP/csharp" --nologo -v quiet
+  cp "$LIB" "$TMP/csharp/"
+  dotnet "$TMP/csharp/HandyId.Tests.dll"
 else
   echo "==> csharp (skipped: dotnet not found)"
 fi

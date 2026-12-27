@@ -85,6 +85,13 @@ func (g *Generator) TotalSlotsBig() *big.Int {
 // EncodeSlotBig encodes an arbitrary-precision 1-based slot. It accepts the
 // full capacity for optional-feature and enhanced profiles.
 func (g *Generator) EncodeSlotBig(slot *big.Int) (string, error) {
+	if g.features != nil && g.features.signatureEnabled {
+		return "", ErrIDSignatureKeyRequired
+	}
+	return g.encodeSlotBigInternal(slot)
+}
+
+func (g *Generator) encodeSlotBigInternal(slot *big.Int) (string, error) {
 	if g.features == nil {
 		if slot == nil || !slot.IsInt64() {
 			return "", ErrExhausted
@@ -161,6 +168,13 @@ func (g *Generator) encodeFeatureSlot(slot int64) (string, error) {
 
 // DecodeSlotBig decodes a code to an arbitrary-precision 1-based slot.
 func (g *Generator) DecodeSlotBig(code string) (*big.Int, error) {
+	if g.features != nil && g.features.signatureEnabled {
+		return nil, ErrIDSignatureKeyRequired
+	}
+	return g.decodeSlotBigInternal(code)
+}
+
+func (g *Generator) decodeSlotBigInternal(code string) (*big.Int, error) {
 	if g.features == nil {
 		slot, err := g.DecodeSlot(code)
 		if err != nil {

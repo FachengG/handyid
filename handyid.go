@@ -42,7 +42,10 @@ type StructuredSeedCryptographicConfig = core.StructuredSeedCryptographicConfig
 type StructuredSeedFeatureToggle = core.StructuredSeedFeatureToggle
 type StructuredSeedFeatures = core.StructuredSeedFeatures
 type StructuredSeedReadabilityConfig = core.StructuredSeedReadabilityConfig
+type StructuredSeedSignatureConfig = core.StructuredSeedSignatureConfig
+type SignatureOptions = core.SignatureOptions
 type Validator = core.Validator
+type VerifiedSignedID = core.VerifiedSignedID
 
 const BaseAlphabet = core.BaseAlphabet
 const ChecksumVersion1 = core.ChecksumVersion1
@@ -94,6 +97,15 @@ const StructuredSeedSignatureSize = core.StructuredSeedSignatureSize
 const StructuredSeedSignatureVersion = core.StructuredSeedSignatureVersion
 const StructuredSeedVersion = core.StructuredSeedVersion
 
+const IDSignatureAlgorithm = core.IDSignatureAlgorithm
+const IDSignatureVersion = core.IDSignatureVersion
+const IDSignatureDomain = core.IDSignatureDomain
+const DefaultIDSignatureLength = core.DefaultIDSignatureLength
+const MaxIDSignatureLength = core.MaxIDSignatureLength
+const MinIDSignatureKeyBytes = core.MinIDSignatureKeyBytes
+const SignaturePlacementAfterChecksum = core.SignaturePlacementAfterChecksum
+const SignaturePlacementBeforeChecksum = core.SignaturePlacementBeforeChecksum
+
 var ErrCapacityOverflow = core.ErrCapacityOverflow
 
 var ErrChecksumMismatch = core.ErrChecksumMismatch
@@ -118,6 +130,13 @@ var ErrProfileRequired = core.ErrProfileRequired
 var ErrReadabilityCapacity = core.ErrReadabilityCapacity
 var ErrReadabilityViolation = core.ErrReadabilityViolation
 var ErrSignatureVerificationFailed = core.ErrSignatureVerificationFailed
+var ErrInvalidIDSignatureKey = core.ErrInvalidIDSignatureKey
+var ErrInvalidIDSignatureLength = core.ErrInvalidIDSignatureLength
+var ErrInvalidIDSignaturePlacement = core.ErrInvalidIDSignaturePlacement
+var ErrIDSignatureExhausted = core.ErrIDSignatureExhausted
+var ErrIDSignatureVerificationFailed = core.ErrIDSignatureVerificationFailed
+var ErrSignatureNotEnabled = core.ErrSignatureNotEnabled
+var ErrIDSignatureKeyRequired = core.ErrIDSignatureKeyRequired
 var ErrStructuredSeedHashMismatch = core.ErrStructuredSeedHashMismatch
 var ErrStructuredSeedOptionsConflict = core.ErrStructuredSeedOptionsConflict
 var ErrTrustedPublicKeyRequired = core.ErrTrustedPublicKeyRequired

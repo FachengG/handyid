@@ -44,6 +44,10 @@ Identifiers frequently pass through human hands: labels, delivery tickets, equip
   dependencies and no Go toolchain at runtime.
 - Clear exceptions that list the allowed alphabet and length range for manual entry.
 - Custom alphabets and length bounds (`1..32`, int64-safe) persisted with stored IDs.
+- A least-privilege P/Invoke binding: no `System.Reflection`, no custom dynamic
+  `DllImport` resolver, and no shell access; the native library uses standard .NET
+  search paths. This reduces the vulnerability surface and avoids dynamic-code-execution
+  capability flags from package security scanners.
 
 ### Recommended practice
 
@@ -74,9 +78,10 @@ catch (HandyIdException error)
 ## Requirements
 
 - **.NET 6+** (`HandyId.csproj` targets `net6.0`; tests run with the .NET 8 SDK)
-- Platform C shared library from the matching `handyid-c-*` release zip. It is discovered
-  from `HANDYID_LIBRARY`, or `dist/c/<os>-<arch>/` relative to the working directory or
-  the application base directory and its parent directories
+- Platform C shared library from the matching `handyid-c-*` release zip. Place it next
+  to your application or on the OS loader path (`DYLD_LIBRARY_PATH` on macOS,
+  `LD_LIBRARY_PATH` on Linux, `PATH` on Windows); development builds can copy it from
+  `dist/c/<os>-<arch>/`
 - Each release supports .NET 6+; for older .NET versions, build or adapt from source:
   https://github.com/FachengG/handyid
 
@@ -92,8 +97,9 @@ handyid-csharp-<version>/
   README.zh-CN.md
 ```
 
-Add `HandyID.cs` to your project, or reference `HandyId.csproj`. Also provide the
-platform native library (for example set `HANDYID_LIBRARY=/path/to/libhandyid.so`).
+Add `HandyID.cs` to your project, or reference `HandyId.csproj`. Also copy the platform
+native library (`libhandyid.so`, `libhandyid.dylib`, or `handyid.dll`) next to your built
+application or expose its directory through the OS loader path.
 
 ## Quick start
 

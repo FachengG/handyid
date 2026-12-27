@@ -6,7 +6,8 @@ import { HandyIDError, loadHandyID } from "./handyid.mjs";
 
 const root = new URL("../../", import.meta.url);
 const vectors = JSON.parse(await readFile(new URL("testdata/format_v1_vectors.json", root), "utf8"));
-const handyid = await loadHandyID();
+const wasmBytes = await readFile(new URL("dist/wasm/handyid-js.wasm", root));
+const handyid = await loadHandyID({ wasmBytes });
 
 assert.equal(handyid.constants.formatVersion, 1);
 assert.equal(handyid.constants.minLength, 4);

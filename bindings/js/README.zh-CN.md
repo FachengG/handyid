@@ -137,18 +137,22 @@ const slot: bigint = handyid.decode("42", code); // 42n
 
 ### 浏览器
 
-npm 包将 `handyid-js.wasm` 和 `wasm_exec.js` 与 ESM 模块一起捆绑；当它们与
-`handyid.mjs` 从同一目录提供时，`loadHandyID()` 会自动找到它们。你也可以指定自定义
-URL：
+本库不会发起网络请求。请使用你应用的资源加载方式（或自己请求）加载
+`handyid-js.wasm`，并将得到的字节作为 `wasmBytes` 传入。`wasm_exec.js` 默认从包内
+导入；`wasmExecURL` 可覆盖其位置，`wasmURL` 仅用于 Node.js 文件加载：
 
 ```js
+const wasmResponse = await fetch("/wasm/handyid-js.wasm");
+const wasmBytes = new Uint8Array(await wasmResponse.arrayBuffer());
 const handyid = await loadHandyID({
-  wasmURL: "/wasm/handyid-js.wasm",
-  wasmExecURL: "/wasm/wasm_exec.js",
+  wasmBytes,
+  // 可选：wasmExecURL: "/wasm/wasm_exec.js",
 });
 ```
 
-每个 ES 模块实例只缓存一个已初始化的 WASM 实例。
+每个 ES 模块实例只缓存一个已初始化的 WASM 实例。显式传入字节可让封装不包含任何网络原语
+（`fetch`、XHR、WebSocket）；这一最小权限设计可减小漏洞面，并避免包安全扫描器报告
+网络访问能力。
 
 ## 功能
 
@@ -449,10 +453,10 @@ console.log(handyid.validate("42", "  EBC ", { trim: true, alphabet: hex, minLen
 ```js
 import { loadHandyID, HandyIDError } from "handyid";
 
-// loadHandyID(options?) —— 默认查找捆绑的 wasm/exec；支持自定义 URL
+// loadHandyID(options?) —— Node 默认查找捆绑的 wasm/exec；浏览器传入 wasmBytes
 const handyid = await loadHandyID();
 // const handyid = await loadHandyID({
-//   wasmURL: "/wasm/handyid-js.wasm",
+//   wasmBytes, // handyid-js.wasm 的 Uint8Array/ArrayBuffer（浏览器必需）
 //   wasmExecURL: "/wasm/wasm_exec.js",
 // });
 

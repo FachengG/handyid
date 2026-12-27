@@ -67,20 +67,35 @@ def main() -> None:
 
     created: list[Path] = []
 
-    # CLI binaries: one zip per platform.
-    cli_platforms = [
-        ("darwin-arm64", "handyid-darwin-arm64", "darwin-arm64"),
-        ("darwin-amd64", "handyid-darwin-amd64", "darwin-amd64"),
-        ("linux-amd64", "handyid-linux-amd64", "linux-amd64"),
-        ("linux-arm64", "handyid-linux-arm64", "linux-arm64"),
-        ("windows-amd64", "handyid-windows-amd64.exe", "windows-amd64"),
-        ("windows-arm64", "handyid-windows-arm64.exe", "windows-arm64"),
-    ]
-    for platform, filename, _ in cli_platforms:
-        binary = find_one(artifacts, filename, "cli")
-        if binary is None:
-            print(f"warning: missing CLI binary {filename}", file=sys.stderr)
+    # CLI binaries: discover every built target from the artifacts and create
+    # one zip per platform. BUILD-INFO records the expected target matrix; fail
+    # if any reported target is missing rather than silently shipping a partial
+    # CLI matrix.
+    cli_binaries: dict[str, Path] = {}
+    for binary in sorted(p for p in artifacts.rglob("handyid-*") if p.is_file() and "cli" in p.parts):
+        stem_name = binary.name[:-4] if binary.name.endswith(".exe") else binary.name
+        if not stem_name.startswith("handyid-"):
             continue
+        platform = stem_name[len("handyid-"):]
+        cli_binaries.setdefault(platform, binary)
+
+    build_info = next((p for p in sorted(artifacts.rglob("BUILD-INFO.txt")) if p.is_file()), None)
+    expected_cli: list[str] = []
+    if build_info is not None:
+        for line in build_info.read_text(encoding="utf-8").splitlines():
+            if line.startswith("cli_targets:"):
+                for target in line.split(":", 1)[1].split():
+                    if "/" in target:
+                        expected_cli.append(target.replace("/", "-"))
+                break
+    if expected_cli:
+        missing = sorted(set(expected_cli) - set(cli_binaries))
+        if missing:
+            raise SystemExit(f"missing expected CLI binaries for platforms: {', '.join(missing)}")
+    if not cli_binaries:
+        raise SystemExit("no CLI binaries found in artifacts")
+    for platform in sorted(cli_binaries):
+        binary = cli_binaries[platform]
         stem = f"handyid-cli-{version}-{platform}"
         package = output / f"{stem}.zip"
         write_zip(package, [
@@ -88,9 +103,9 @@ def main() -> None:
             (f"{stem}/README.txt", readme_bytes(
                 f"handyid CLI {version} ({platform})",
                 f"Run ./{binary.name} encode -seed 42 -slot 1\n"
-                "Subcommands: encode, decode, validate, suggest-corrections, seed, alphabet, normalize, version.\n"
-                "Optional flags: -enhanced, -checksum, -readability, -structured-seed, -profile-file/-key-id, -signature-public-key.\n"
-                "Basic flag subset: -alphabet, -min-length, -max-length, -trim.",
+                "Subcommands: encode, decode, validate, suggest-corrections, seed, alphabet, normalize, version, help.\n"
+                "Optional flags: -enhanced, -checksum, -readability, -structured-seed, -profile-file/-key-id, -signature-public-key, -producer-key/-producer-signature-length/-producer-signature-placement.\n"
+                "Basic flag subset: -alphabet, -min-length, -max-length, -trim. Use '<command> -h' for flags.",
             )),
             (f"{stem}/README.md", repo_doc("bindings/cli/README.md",
                 f"handyid CLI {version} ({platform})", "See README.txt for quick usage.")),
@@ -287,7 +302,8 @@ def main() -> None:
         f"name: handyid\nformat_version: 1\nversion: {version}\n"
         "base_alphabet: 3457DFHJPRTaefhjnrty\n"
         "default_length: 4..12\n"
-        "optional_features: checksum, readability, corrections, profiles, structured-seed, ed25519 (off by default)\n"
+        "optional_features: checksum, readability, corrections, profiles, structured-seed, ed25519, short-signature (off by default)\n"
+        f"cli_platforms: {','.join(sorted(cli_binaries))}\n"
         "packages: cli, c, java, js-wasm, wasi, python, npm (each in its own zip)\n",
         encoding="utf-8",
     )

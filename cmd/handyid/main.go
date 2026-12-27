@@ -5,6 +5,8 @@
 package main
 
 import (
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -52,21 +54,24 @@ func (m *multiStringFlag) Set(value string) error {
 // optional features are disabled by default; passing -checksum or
 // -readability explicitly enables them.
 type featureFlags struct {
-	checksum              bool
-	checksumVersion       int
-	readability           bool
-	maxConsecutiveSame    int
-	maxOccurrences        int
-	forbiddenPatterns     multiStringFlag
-	checkChecksumBoundary bool
-	profileFile           string
-	keyID                 string
-	structuredSeed        string
-	candidateCorrection   bool
-	enhanced              bool
-	cryptographic         bool
-	signaturePublicKey    string
-	allowUnverifiedSig    bool
+	checksum                   bool
+	checksumVersion            int
+	readability                bool
+	maxConsecutiveSame         int
+	maxOccurrences             int
+	forbiddenPatterns          multiStringFlag
+	checkChecksumBoundary      bool
+	profileFile                string
+	keyID                      string
+	structuredSeed             string
+	candidateCorrection        bool
+	enhanced                   bool
+	cryptographic              bool
+	signaturePublicKey         string
+	allowUnverifiedSig         bool
+	producerKey                string
+	producerSignatureLen       int
+	producerSignaturePlacement string
 }
 
 func (f *featureFlags) register(set *flag.FlagSet) {
@@ -85,6 +90,9 @@ func (f *featureFlags) register(set *flag.FlagSet) {
 	set.BoolVar(&f.cryptographic, "cryptographic", false, "enable the optional Cryptographic mode (FF1/AES-256 cycle walking; requires a high-entropy Structured Seed)")
 	set.StringVar(&f.signaturePublicKey, "signature-public-key", "", "trusted Ed25519 public key (base64url) for verifying signed Structured Seeds")
 	set.BoolVar(&f.allowUnverifiedSig, "allow-unverified-signature", false, "explicitly allow encoding/decoding with an unverified signed Structured Seed")
+	set.StringVar(&f.producerKey, "producer-key", "", "shared base64url/base64/hex key for the short producer signature tag")
+	set.IntVar(&f.producerSignatureLen, "producer-signature-length", 0, "short producer signature tag length (0 = default 4; requires -producer-key)")
+	set.StringVar(&f.producerSignaturePlacement, "producer-signature-placement", "", "short signature placement: after_checksum (default) or before_checksum")
 }
 
 func (f *featureFlags) apply(base handyid.Options) handyid.Options {
@@ -110,7 +118,52 @@ func (f *featureFlags) apply(base handyid.Options) handyid.Options {
 	if f.candidateCorrection {
 		base.CandidateCorrection = &handyid.FeatureToggle{Enabled: true}
 	}
+	if f.producerKey != "" || f.producerSignatureLen != 0 || f.producerSignaturePlacement != "" {
+		base.Signature = &handyid.SignatureOptions{
+			Enabled:   true,
+			Length:    f.producerSignatureLen,
+			Placement: f.producerSignaturePlacement,
+		}
+	}
 	return base
+}
+
+func parseProducerKey(value string) ([]byte, error) {
+	if value == "" {
+		return nil, fmt.Errorf("%w: -producer-key is required", handyid.ErrInvalidIDSignatureKey)
+	}
+	if decoded, err := base64.RawURLEncoding.DecodeString(value); err == nil {
+		return decoded, nil
+	}
+	if decoded, err := base64.StdEncoding.DecodeString(value); err == nil {
+		return decoded, nil
+	}
+	if decoded, err := hex.DecodeString(value); err == nil {
+		return decoded, nil
+	}
+	return nil, fmt.Errorf("%w: -producer-key must be base64url, base64, or hex", handyid.ErrInvalidIDSignatureKey)
+}
+
+func (f *featureFlags) encodeWithGenerator(generator *handyid.Generator, slot int64) (string, error) {
+	if f.producerKey == "" {
+		return generator.EncodeSlot(slot)
+	}
+	key, err := parseProducerKey(f.producerKey)
+	if err != nil {
+		return "", err
+	}
+	return generator.SignSlot(slot, key)
+}
+
+func (f *featureFlags) decodeWithGenerator(generator *handyid.Generator, code string) (int64, error) {
+	if f.producerKey == "" {
+		return generator.DecodeSlot(code)
+	}
+	key, err := parseProducerKey(f.producerKey)
+	if err != nil {
+		return 0, err
+	}
+	return generator.DecodeSignedSlot(code, key)
 }
 
 func (f *featureFlags) featureRequested() bool {
@@ -141,19 +194,59 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runAlphabet(args[1:], stdout, stderr)
 	case "normalize":
 		return runNormalize(args[1:], stdout, stderr)
-	case "version":
+	case "help", "-h", "--help":
+		return runHelp(args[1:], stdout, stderr)
+	case "version", "--version", "-V":
 		return writeJSON(stdout, map[string]interface{}{
 			"name":           programName,
 			"format_version": handyid.FormatVersion,
 			"go_version":     runtime.Version(),
 			"build_version":  buildVersion,
 		})
-	case "help", "-h", "--help":
-		usage(stdout)
-		return 0
 	default:
 		return writeError(stderr, "usage", fmt.Sprintf("unknown command %q", args[0]), 2)
 	}
+}
+
+func runHelp(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		usage(stdout)
+		return 0
+	}
+	switch args[0] {
+	case "encode":
+		return runEncode([]string{"-h"}, stdout, stderr)
+	case "decode":
+		return runDecode([]string{"-h"}, stdout, stderr)
+	case "validate":
+		return runValidate([]string{"-h"}, stdout, stderr)
+	case "suggest-corrections":
+		return runSuggestCorrections([]string{"-h"}, stdout, stderr)
+	case "seed":
+		if len(args) > 1 {
+			return runSeed([]string{args[1], "-h"}, stdout, stderr)
+		}
+		return runSeed([]string{"-h"}, stdout, stderr)
+	case "alphabet":
+		return runAlphabet([]string{"-h"}, stdout, stderr)
+	case "normalize":
+		return runNormalize([]string{"-h"}, stdout, stderr)
+	case "version":
+		_, _ = fmt.Fprintln(stdout, "Usage: handyid version\n\nPrint version and format metadata as JSON.")
+		return 0
+	case "help":
+		usage(stdout)
+		return 0
+	default:
+		return writeError(stderr, "usage", fmt.Sprintf("unknown help topic %q", args[0]), 2)
+	}
+}
+
+func writeCommandHelp(w io.Writer, set *flag.FlagSet) {
+	_, _ = fmt.Fprintf(w, "Usage: %s [flags]\n\nFlags:\n", set.Name())
+	set.SetOutput(w)
+	set.PrintDefaults()
+	set.SetOutput(io.Discard)
 }
 
 func usage(w io.Writer) {
@@ -201,11 +294,25 @@ Usage:
   %s alphabet  -seed SEED [-alphabet ALPHABET] [-min-length N] [-max-length N]
   %s normalize -code CODE
   %s version
+  %s help [COMMAND]              command help; <command> -h/--help also works
 
 Output is one JSON object per call. Decode/validate include both "slot"
 (number) and "slot_text" (decimal string). Profiles are selected explicitly by
 -key-id; decoding a historical ID with a profile never guesses a seed.
-`, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName)
+
+Examples:
+  handyid encode -seed 42 -slot 42
+  handyid decode -seed 42 -code JaD3
+  handyid validate -seed 42 -code ' JaD3 ' -trim
+  handyid encode -seed 42 -slot 1 -enhanced
+  handyid suggest-corrections -code JaD3 -enhanced
+  handyid seed generate -seed 0123456789abcdef -enhanced
+  handyid seed keygen
+  handyid seed sign -seed "$STRUCTURED" -private-key "$PRIVATE" -key-id device-key
+  handyid seed verify -seed "$SIGNED" -public-key "$PUBLIC"
+  handyid encode -structured-seed "$STRUCTURED" -slot 1 -producer-key "$KEY"
+  handyid decode -structured-seed "$STRUCTURED" -code "$CODE" -producer-key "$KEY"
+`, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName)
 }
 
 func newFlagSet(name string) *flag.FlagSet {
@@ -214,8 +321,12 @@ func newFlagSet(name string) *flag.FlagSet {
 	return set
 }
 
-func parseFlags(set *flag.FlagSet, args []string, stderr io.Writer) (int, bool) {
+func parseFlags(set *flag.FlagSet, args []string, stdout, stderr io.Writer) (int, bool) {
 	if err := set.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			writeCommandHelp(stdout, set)
+			return 0, false
+		}
 		return writeError(stderr, "usage", err.Error(), 2), false
 	}
 	if set.NArg() > 0 {
@@ -282,11 +393,14 @@ func runEncode(args []string, stdout, stderr io.Writer) int {
 	maxLength := set.Int("max-length", 0, "optional maximum code length (0 = default 12; includes checksum when enabled)")
 	var features featureFlags
 	features.register(set)
-	if code, ok := parseFlags(set, args, stderr); !ok {
+	if code, ok := parseFlags(set, args, stdout, stderr); !ok {
 		return code
 	}
 	if features.checksumVersion != 0 && !features.checksum {
 		return writeError(stderr, "usage", "-checksum-version requires -checksum", 2)
+	}
+	if (features.producerSignatureLen != 0 || features.producerSignaturePlacement != "") && features.producerKey == "" {
+		return writeError(stderr, "usage", "-producer-signature-length/-producer-signature-placement require -producer-key", 2)
 	}
 	if features.structuredSeed != "" {
 		if *seed != "" || *alphabet != "" || *minLength != 0 || *maxLength != 0 ||
@@ -301,7 +415,7 @@ func runEncode(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return writeLibError(stderr, err)
 		}
-		encoded, err := generator.EncodeSlot(*slot)
+		encoded, err := features.encodeWithGenerator(generator, *slot)
 		if err != nil {
 			return writeLibError(stderr, err)
 		}
@@ -322,13 +436,16 @@ func runEncode(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return writeLibError(stderr, err)
 		}
-		encoded, err := generator.EncodeSlot(*slot)
+		encoded, err := features.encodeWithGenerator(generator, *slot)
 		if err != nil {
 			return writeLibError(stderr, err)
 		}
 		return writeJSON(stdout, map[string]interface{}{"ok": true, "code": encoded})
 	}
 	if features.profileFile != "" {
+		if features.producerKey != "" {
+			return writeError(stderr, "usage", "-producer-key is not supported with -profile-file", 2)
+		}
 		store, profile, err := selectProfile(features.profileFile, features.keyID, true)
 		if err != nil {
 			return writeLibError(stderr, err)
@@ -353,7 +470,7 @@ func runEncode(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return writeLibError(stderr, err)
 	}
-	encoded, err := generator.EncodeSlot(*slot)
+	encoded, err := features.encodeWithGenerator(generator, *slot)
 	if err != nil {
 		return writeLibError(stderr, err)
 	}
@@ -372,11 +489,14 @@ func runDecode(args []string, stdout, stderr io.Writer) int {
 	maxLength := set.Int("max-length", 0, "optional maximum code length (0 = default 12; includes checksum when enabled)")
 	var features featureFlags
 	features.register(set)
-	if exitCode, ok := parseFlags(set, args, stderr); !ok {
+	if exitCode, ok := parseFlags(set, args, stdout, stderr); !ok {
 		return exitCode
 	}
 	if features.checksumVersion != 0 && !features.checksum {
 		return writeError(stderr, "usage", "-checksum-version requires -checksum", 2)
+	}
+	if (features.producerSignatureLen != 0 || features.producerSignaturePlacement != "") && features.producerKey == "" {
+		return writeError(stderr, "usage", "-producer-signature-length/-producer-signature-placement require -producer-key", 2)
 	}
 	if features.structuredSeed != "" {
 		if *seed != "" || *alphabet != "" || *minLength != 0 || *maxLength != 0 ||
@@ -391,7 +511,7 @@ func runDecode(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return writeLibError(stderr, err)
 		}
-		slot, err := generator.DecodeSlot(*code)
+		slot, err := features.decodeWithGenerator(generator, *code)
 		if err != nil {
 			return writeLibError(stderr, err)
 		}
@@ -410,13 +530,16 @@ func runDecode(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return writeLibError(stderr, err)
 		}
-		slot, err := generator.DecodeSlot(*code)
+		slot, err := features.decodeWithGenerator(generator, *code)
 		if err != nil {
 			return writeLibError(stderr, err)
 		}
 		return writeSlotJSON(stdout, *code, slot)
 	}
 	if features.profileFile != "" {
+		if features.producerKey != "" {
+			return writeError(stderr, "usage", "-producer-key is not supported with -profile-file", 2)
+		}
 		store, profile, err := selectProfile(features.profileFile, features.keyID, false)
 		if err != nil {
 			return writeLibError(stderr, err)
@@ -439,6 +562,17 @@ func runDecode(args []string, stdout, stderr io.Writer) int {
 		MinLength: *minLength,
 		MaxLength: *maxLength,
 	})
+	if features.producerKey != "" {
+		generator, err := handyid.NewWithOptions(*seed, options)
+		if err != nil {
+			return writeLibError(stderr, err)
+		}
+		slot, err := features.decodeWithGenerator(generator, *code)
+		if err != nil {
+			return writeLibError(stderr, err)
+		}
+		return writeSlotJSON(stdout, *code, slot)
+	}
 	slot, err := handyid.DecodeWithOptions(*seed, options, *code)
 	if err != nil {
 		return writeLibError(stderr, err)
@@ -456,11 +590,14 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 	maxLength := set.Int("max-length", 0, "optional maximum code length (0 = max 12; includes checksum when enabled)")
 	var features featureFlags
 	features.register(set)
-	if exitCode, ok := parseFlags(set, args, stderr); !ok {
+	if exitCode, ok := parseFlags(set, args, stdout, stderr); !ok {
 		return exitCode
 	}
 	if features.checksumVersion != 0 && !features.checksum {
 		return writeError(stderr, "usage", "-checksum-version requires -checksum", 2)
+	}
+	if (features.producerSignatureLen != 0 || features.producerSignaturePlacement != "") && features.producerKey == "" {
+		return writeError(stderr, "usage", "-producer-signature-length/-producer-signature-placement require -producer-key", 2)
 	}
 	if features.structuredSeed != "" {
 		if *seed != "" || *alphabet != "" || *minLength != 0 || *maxLength != 0 ||
@@ -677,7 +814,7 @@ func runSuggestCorrections(args []string, stdout, stderr io.Writer) int {
 	includeNonAdjacent := set.Bool("include-non-adjacent", false, "also try non-adjacent swaps (heuristic)")
 	var features featureFlags
 	features.register(set)
-	if exitCode, ok := parseFlags(set, args, stderr); !ok {
+	if exitCode, ok := parseFlags(set, args, stdout, stderr); !ok {
 		return exitCode
 	}
 	if features.checksumVersion != 0 && !features.checksum {
@@ -723,9 +860,25 @@ func runSuggestCorrections(args []string, stdout, stderr io.Writer) int {
 
 func runSeed(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		return writeError(stderr, "usage", "seed requires a subcommand: generate, migrate, inspect", 2)
+		return writeError(stderr, "usage", "seed requires a subcommand: generate, migrate, inspect, keygen, sign, verify, remove-signature", 2)
 	}
 	action := args[0]
+	if action == "help" || action == "-h" || action == "--help" {
+		_, _ = fmt.Fprint(stdout, `Usage: handyid seed <subcommand> [flags]
+
+Subcommands:
+  generate          create a Structured Seed from user random material or CSPRNG
+  migrate           wrap a legacy seed into a Structured Seed
+  inspect           parse and inspect a legacy or Structured Seed
+  keygen            generate an Ed25519 signing key pair
+  sign              append an Ed25519 signature to a Structured Seed
+  verify            verify a Structured Seed signature with a trusted public key
+  remove-signature  remove a signature block from a Structured Seed
+
+Use "handyid seed <subcommand> -h" or "handyid help seed <subcommand>" for flags.
+`)
+		return 0
+	}
 	switch action {
 	case "generate", "migrate":
 		set := newFlagSet("handyid seed " + action)
@@ -735,7 +888,7 @@ func runSeed(args []string, stdout, stderr io.Writer) int {
 		maxLength := set.Int("max-length", 0, "optional maximum code length (0 = default 12)")
 		var features featureFlags
 		features.register(set)
-		if code, ok := parseFlags(set, args[1:], stderr); !ok {
+		if code, ok := parseFlags(set, args[1:], stdout, stderr); !ok {
 			return code
 		}
 		if *seedValue == "" && action == "migrate" {
@@ -802,7 +955,7 @@ func runSeed(args []string, stdout, stderr io.Writer) int {
 		seedText := set.String("seed", "", "unsigned or signed Structured Seed string")
 		privateKeyText := set.String("private-key", "", "Ed25519 private key (base64url, security-sensitive)")
 		keyID := set.String("key-id", "", "optional signature Key ID metadata")
-		if code, ok := parseFlags(set, args[1:], stderr); !ok {
+		if code, ok := parseFlags(set, args[1:], stdout, stderr); !ok {
 			return code
 		}
 		if *seedText == "" || *privateKeyText == "" {
@@ -830,7 +983,7 @@ func runSeed(args []string, stdout, stderr io.Writer) int {
 		set := newFlagSet("handyid seed verify")
 		seedText := set.String("seed", "", "legacy or Structured Seed string")
 		publicKeyText := set.String("public-key", "", "trusted Ed25519 public key (base64url)")
-		if code, ok := parseFlags(set, args[1:], stderr); !ok {
+		if code, ok := parseFlags(set, args[1:], stdout, stderr); !ok {
 			return code
 		}
 		if *seedText == "" {
@@ -879,7 +1032,7 @@ func runSeed(args []string, stdout, stderr io.Writer) int {
 	case "remove-signature":
 		set := newFlagSet("handyid seed remove-signature")
 		seedText := set.String("seed", "", "signed Structured Seed string")
-		if code, ok := parseFlags(set, args[1:], stderr); !ok {
+		if code, ok := parseFlags(set, args[1:], stdout, stderr); !ok {
 			return code
 		}
 		if *seedText == "" {
@@ -902,7 +1055,7 @@ func runSeed(args []string, stdout, stderr io.Writer) int {
 		set := newFlagSet("handyid seed inspect")
 		seedValue := set.String("seed", "", "legacy or Structured Seed string to inspect")
 		publicKeyText := set.String("public-key", "", "optional trusted Ed25519 public key to report verification state")
-		if code, ok := parseFlags(set, args[1:], stderr); !ok {
+		if code, ok := parseFlags(set, args[1:], stdout, stderr); !ok {
 			return code
 		}
 		if *seedValue == "" {
@@ -965,7 +1118,7 @@ func runAlphabet(args []string, stdout, stderr io.Writer) int {
 	alphabet := set.String("alphabet", "", "optional custom alphabet (empty = default)")
 	minLength := set.Int("min-length", 0, "optional minimum code length (0 = default 4)")
 	maxLength := set.Int("max-length", 0, "optional maximum code length (0 = default 12)")
-	if exitCode, ok := parseFlags(set, args, stderr); !ok {
+	if exitCode, ok := parseFlags(set, args, stdout, stderr); !ok {
 		return exitCode
 	}
 	options := handyid.Options{Alphabet: *alphabet, MinLength: *minLength, MaxLength: *maxLength}
@@ -983,7 +1136,7 @@ func runAlphabet(args []string, stdout, stderr io.Writer) int {
 func runNormalize(args []string, stdout, stderr io.Writer) int {
 	set := newFlagSet("handyid normalize")
 	code := set.String("code", "", "text to trim around")
-	if exitCode, ok := parseFlags(set, args, stderr); !ok {
+	if exitCode, ok := parseFlags(set, args, stdout, stderr); !ok {
 		return exitCode
 	}
 	return writeJSON(stdout, map[string]interface{}{
@@ -1073,6 +1226,20 @@ func errorCode(err error) string {
 		return "unsupported_signature_version"
 	case errors.Is(err, handyid.ErrMalformedSignatureBlock):
 		return "malformed_signature_block"
+	case errors.Is(err, handyid.ErrInvalidIDSignatureKey):
+		return "invalid_id_signature_key"
+	case errors.Is(err, handyid.ErrInvalidIDSignatureLength):
+		return "invalid_id_signature_length"
+	case errors.Is(err, handyid.ErrInvalidIDSignaturePlacement):
+		return "invalid_id_signature_placement"
+	case errors.Is(err, handyid.ErrSignatureNotEnabled):
+		return "signature_not_enabled"
+	case errors.Is(err, handyid.ErrIDSignatureKeyRequired):
+		return "id_signature_key_required"
+	case errors.Is(err, handyid.ErrIDSignatureExhausted):
+		return "id_signature_exhausted"
+	case errors.Is(err, handyid.ErrIDSignatureVerificationFailed):
+		return "id_signature_verification_failed"
 	case errors.Is(err, handyid.ErrCapacityOverflow):
 		return "capacity_overflow"
 	default:

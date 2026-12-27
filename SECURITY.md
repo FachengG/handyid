@@ -178,6 +178,66 @@ misread character; this is usability behavior, not a security control.
   darwin, linux, and windows on amd64 and arm64. Windows shared libraries are built by
   running the script on Windows; they are not produced by default CI.
 
+### Least-privilege language bindings
+
+The JavaScript/TypeScript, Python, and C# wrappers intentionally avoid capabilities
+that are unnecessary for deterministic ID computation. This keeps each binding's
+attack surface small, reduces vulnerability exposure, and avoids false-positive
+capability alerts from package security scanners (for example Socket.dev):
+
+- **JavaScript/TypeScript (WASM):** `handyid.mjs` performs no network access (no
+  `fetch`, XHR, or socket APIs). Browsers pass `wasmBytes` loaded by the application's
+  own asset pipeline; Node.js reads the bundled WASM with `node:fs/promises`. The
+  library itself cannot download code or exfiltrate data.
+- **Python:** `handyid.py` does not import `platform`, spawn shells, or execute code
+  dynamically. OS and architecture detection use `sys.platform`, `os.uname()`, and
+  environment fallbacks only, and the native library is loaded through
+  `ctypes.CDLL`. This avoids shell-access capability and reduces the wrapper's
+  vulnerability surface.
+- **C#:** `HandyID.cs` avoids `System.Reflection` and custom `DllImport` resolvers,
+  so the binding performs no dynamic code execution or runtime assembly metadata
+  access. P/Invoke relies on the standard .NET native-library search paths, keeping
+  the attack surface minimal.
+
+### Short producer signature tag (opt-in)
+
+`Options.Signature` enables a short HMAC-SHA-256 hash-ring tag (default 4
+characters over the configured alphabet) that can be laid out as
+`unid + sign`, `unid + checksum + sign` (default `after_checksum`), or
+`unid + sign + checksum` (`before_checksum`). Both checksum and signature are
+computed from the `unid` part only and are independent of each other and of
+placement. The layout is stored in Structured Seed `features.signature`
+(`enabled`, `length`, `placement`) so decoding can recover it; the field is
+omitted when disabled, preserving old canonical bytes/digests and parsing old
+seeds unchanged. Signing keys are never stored in Options or Structured Seeds.
+
+Tag selection uses exact DP rank/unrank over the valid suffix strings for the
+configured layout/prefix (including a fixed trailing checksum for
+`before_checksum`), skipping invalid positions algorithmically rather than by
+brute force. Verification recomputes the same deterministic bucket -> rank ->
+unrank mapping from the shared key and `unid`; no database or stored offset is
+needed. If the configured rules leave zero valid suffixes, `ErrIDSignatureExhausted`
+is returned.
+
+This is an **online, rate-limited authenticator**, not a full signature: the tag
+space is bounded by `base^length` (for base 20 and length 4, at most 160,000
+values, about 17.3 bits; 3 characters is about 13.0 bits), cannot be verified
+with only a public key, and is not resistant to offline brute force. The default
+4-character tag is only a lightweight **source/provenance check** for online
+verification; defending against attacks is a separate rate-limiting/banning and
+key-management topic.
+
+Tag entropy is at most `min(256, log2(C)) <= min(256, length * log2(base))`
+bits (`C` is the count of readability-valid suffixes; constraints can reduce it
+slightly). For **safe offline verification with adequate brute-force
+complexity**, require at least 128 bits: `length >= ceil(128 / log2(base))`.
+With the default base-20 alphabet this is 30 characters (`20^30 ≈ 2^129.7`; 29
+characters is ~125.3 bits, below 128); base 32 requires 26; base 64 requires 22.
+Deployments must use a high-entropy shared key (at least 16 bytes, 32
+recommended), reject/ban clients after a small number of failed verification
+attempts (for example 10), and use full Ed25519 or another full signature scheme
+when offline public-key verification is required.
+
 ### Accepted tradeoffs
 
 - The Fisher–Yates shuffle uses `next mod (i+1)` on a 64-bit SHA-256 output, which has a

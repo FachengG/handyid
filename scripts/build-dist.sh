@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Build every precompiled handyid artifact into dist/:
-#   - native CLI binaries for darwin/linux/windows (amd64 + arm64)
+#   - native CLI binaries for a broad OS matrix with amd64/arm64 CPUs (darwin,
+#     linux, windows, the BSDs, solaris/illumos/dragonfly; platforms that only
+#     exist on amd64 use amd64)
 #   - WebAssembly: js/wasm library (with wasm_exec.js) and wasip1/wasm CLI
 #   - C shared library for the host platform (+ darwin/amd64 on Apple Silicon)
 #   - build metadata and SHA256SUMS
@@ -20,7 +22,8 @@ echo "==> handyid dist build (go $("$GO" version | awk '{print $3}'), version ${
 rm -rf "$DIST"
 mkdir -p "$DIST/cli" "$DIST/wasm" "$DIST/c"
 
-CLI_TARGETS="${CLI_TARGETS:-darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64 windows/arm64}"
+DEFAULT_CLI_TARGETS="darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64 windows/arm64 freebsd/amd64 freebsd/arm64 openbsd/amd64 openbsd/arm64 netbsd/amd64 netbsd/arm64 solaris/amd64 illumos/amd64 dragonfly/amd64"
+CLI_TARGETS="${CLI_TARGETS:-$DEFAULT_CLI_TARGETS}"
 for target in $CLI_TARGETS; do
   os="${target%/*}"
   arch="${target#*/}"

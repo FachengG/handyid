@@ -1,11 +1,11 @@
 package handyid
 
 import (
-	"crypto/aes"
-	"crypto/cipher"
 	"crypto/sha256"
 	"fmt"
 	"math/big"
+
+	ff1 "github.com/FachengG/handyid/internal/ff1"
 )
 
 // Optional Cryptographic mode (format v1 external layout).
@@ -63,221 +63,85 @@ const (
 	cryptographicKeyInfoPrefix = "handyid-v1-ff1-cyclewalk-v1"
 )
 
-// ff1Cipher is an immutable FF1 PRP instance for one radix and tweak. It is
-// safe for concurrent use by multiple goroutines.
+// ff1Cipher adapts the in-tree strict NIST SP 800-38G FF1 implementation in
+// internal/ff1 (adapted from github.com/FachengG/fpe v1.0.0, same author) to
+// HandyID's integer-digit interface. It is immutable and safe for concurrent
+// use; per-call buffers are allocated inside the FF1 core.
 type ff1Cipher struct {
-	block  cipher.Block
-	radix  int
+	cipher *ff1.Cipher
 	tweak  []byte
-	powers []*big.Int
+}
+
+// ff1Permutation is the internal shape used by cycle walking; production uses
+// *ff1Cipher. Test-only permutations can exercise small domains.
+type ff1Permutation interface {
+	encrypt([]int) ([]int, error)
+	decrypt([]int) ([]int, error)
 }
 
 func newFF1Cipher(key []byte, radix int, tweak []byte) (*ff1Cipher, error) {
-	if len(key) != 16 && len(key) != 24 && len(key) != 32 {
-		return nil, fmt.Errorf("handyid: ff1 key must be 16, 24, or 32 bytes (got %d)", len(key))
-	}
-	if radix < 2 || radix > 65536 {
-		return nil, fmt.Errorf("handyid: ff1 radix must be in 2..65536 (got %d)", radix)
-	}
-	block, err := aes.NewCipher(key)
+	cipher, err := ff1.NewCipher(radix, key)
 	if err != nil {
-		return nil, err
-	}
-	// Cryptographic mode uses radix 2 with n <= 127 bits, so half lengths are
-	// at most 64. Cache radix^0..radix^65 to keep round arithmetic allocation
-	// light while remaining exact for arbitrary-exp uses.
-	powers := make([]*big.Int, 66)
-	powers[0] = big.NewInt(1)
-	bigRadix := big.NewInt(int64(radix))
-	for i := 1; i < len(powers); i++ {
-		powers[i] = new(big.Int).Mul(powers[i-1], bigRadix)
+		return nil, fmt.Errorf("handyid: ff1: %w", err)
 	}
 	return &ff1Cipher{
-		block:  block,
-		radix:  radix,
+		cipher: cipher,
 		tweak:  append([]byte(nil), tweak...),
-		powers: powers,
 	}, nil
 }
 
-func (c *ff1Cipher) power(exp int) *big.Int {
-	if exp >= 0 && exp < len(c.powers) {
-		return c.powers[exp]
-	}
-	return new(big.Int).Exp(big.NewInt(int64(c.radix)), big.NewInt(int64(exp)), nil)
-}
-
-// digitsValue converts a base-radix digit slice to a non-negative big.Int.
-func (c *ff1Cipher) digitsValue(digits []int) *big.Int {
-	value := new(big.Int)
-	bigRadix := big.NewInt(int64(c.radix))
-	for _, digit := range digits {
-		value.Mul(value, bigRadix)
-		value.Add(value, big.NewInt(int64(digit)))
-	}
-	return value
-}
-
-// valueDigits converts value to exactly width base-radix digits (zero padded).
-// The caller guarantees value < radix^width.
-func (c *ff1Cipher) valueDigits(value *big.Int, width int) []int {
-	out := make([]int, width)
-	remaining := new(big.Int).Set(value)
-	bigRadix := big.NewInt(int64(c.radix))
-	quotient := new(big.Int)
-	remainder := new(big.Int)
-	for pos := width - 1; pos >= 0; pos-- {
-		quotient.QuoRem(remaining, bigRadix, remainder)
-		out[pos] = int(remainder.Int64())
-		remaining = quotient
-	}
-	return out
-}
-
-// byteLength returns ceil(ceil(v * log2(radix)) / 8) exactly: the byte length
-// needed to hold the largest v-digit base-radix value.
-func (c *ff1Cipher) byteLength(digits int) int {
-	if digits <= 0 {
-		return 0
-	}
-	maximum := new(big.Int).Sub(c.power(digits), big.NewInt(1))
-	return (maximum.BitLen() + 7) / 8
-}
-
-func buildFF1P(radix, n, u, tweakLen int) [16]byte {
-	var p [16]byte
-	p[0] = 0x01
-	p[1] = 0x02
-	p[2] = 0x01
-	r := uint32(radix)
-	p[3] = byte(r >> 16)
-	p[4] = byte(r >> 8)
-	p[5] = byte(r)
-	p[6] = 0x0a
-	p[7] = byte(u % 256)
-	p[8] = byte(uint32(n) >> 24)
-	p[9] = byte(uint32(n) >> 16)
-	p[10] = byte(uint32(n) >> 8)
-	p[11] = byte(uint32(n))
-	p[12] = byte(uint32(tweakLen) >> 24)
-	p[13] = byte(uint32(tweakLen) >> 16)
-	p[14] = byte(uint32(tweakLen) >> 8)
-	p[15] = byte(uint32(tweakLen))
-	return p
-}
-
-// cbcMAC computes AES CBC-MAC with a zero IV over p followed by q where
-// len(q) is a multiple of 16 bytes, returning the last ciphertext block.
-func (c *ff1Cipher) cbcMAC(p [16]byte, q []byte) [16]byte {
-	var prev [16]byte
-	var work [16]byte
-	c.block.Encrypt(prev[:], p[:])
-	for offset := 0; offset < len(q); offset += aes.BlockSize {
-		for i := 0; i < aes.BlockSize; i++ {
-			work[i] = q[offset+i] ^ prev[i]
+func ff1IntsToSymbols(values []int) ([]uint16, error) {
+	symbols := make([]uint16, len(values))
+	for i, value := range values {
+		if value < 0 || value > 65535 {
+			return nil, fmt.Errorf("handyid: ff1: symbol at index %d is outside valid range [0, 65536)", i)
 		}
-		c.block.Encrypt(prev[:], work[:])
+		symbols[i] = uint16(value)
 	}
-	return prev
+	return symbols, nil
 }
 
-// expandY builds the first d bytes of R || AES(K, R xor [1]) || AES(K, R xor [2]) ...
-// where [j] is the 16-byte big-endian encoding of the block index j.
-func (c *ff1Cipher) expandY(r [16]byte, d int) []byte {
-	blockCount := (d + aes.BlockSize - 1) / aes.BlockSize
-	out := make([]byte, 0, blockCount*aes.BlockSize)
-	out = append(out, r[:]...)
-	for j := 1; j < blockCount; j++ {
-		var input, encrypted [aes.BlockSize]byte
-		copy(input[:], r[:])
-		last := uint64(input[8])<<56 | uint64(input[9])<<48 | uint64(input[10])<<40 |
-			uint64(input[11])<<32 | uint64(input[12])<<24 | uint64(input[13])<<16 |
-			uint64(input[14])<<8 | uint64(input[15])
-		value := last ^ uint64(j)
-		input[8] = byte(value >> 56)
-		input[9] = byte(value >> 48)
-		input[10] = byte(value >> 40)
-		input[11] = byte(value >> 32)
-		input[12] = byte(value >> 24)
-		input[13] = byte(value >> 16)
-		input[14] = byte(value >> 8)
-		input[15] = byte(value)
-		c.block.Encrypt(encrypted[:], input[:])
-		out = append(out, encrypted[:]...)
+func ff1SymbolsToInts(symbols []uint16) []int {
+	values := make([]int, len(symbols))
+	for i, symbol := range symbols {
+		values[i] = int(symbol)
 	}
-	return out[:d]
+	return values
 }
 
-// roundY computes the FF1 round output y for round i and the current other
-// half. b is the fixed byte length of the encoded half and padLen is the
-// zero padding inserted between the tweak and the round byte.
-func (c *ff1Cipher) roundY(p [16]byte, i int, b int, half []int, padLen int) *big.Int {
-	t := len(c.tweak)
-	q := make([]byte, t+padLen+1+b)
-	copy(q, c.tweak)
-	q[t+padLen] = byte(i)
-	c.digitsValue(half).FillBytes(q[t+padLen+1 : t+padLen+1+b])
-	r := c.cbcMAC(p, q)
-	d := 4*((b+3)/4) + 4
-	return new(big.Int).SetBytes(c.expandY(r, d))
+// encrypt applies validated FF1 encryption to x and returns a fresh digit
+// slice. Invalid keys/radices/lengths/symbols and domains below
+// radix^n >= 1,000,000 return errors wrapping an internal/ff1 sentinel.
+func (c *ff1Cipher) encrypt(x []int) ([]int, error) {
+	if c == nil || c.cipher == nil {
+		return nil, fmt.Errorf("handyid: ff1: %w", ff1.ErrUninitializedCipher)
+	}
+	symbols, err := ff1IntsToSymbols(x)
+	if err != nil {
+		return nil, err
+	}
+	out, err := c.cipher.Encrypt(symbols, c.tweak)
+	if err != nil {
+		return nil, fmt.Errorf("handyid: ff1 encrypt: %w", err)
+	}
+	return ff1SymbolsToInts(out), nil
 }
 
-// encrypt applies FF1 encryption to x, returning a new digit slice. len(x)
-// must be at least 2.
-func (c *ff1Cipher) encrypt(x []int) []int {
-	n := len(x)
-	u := n / 2
-	v := n - u
-	p := buildFF1P(c.radix, n, u, len(c.tweak))
-	b := c.byteLength(v)
-	padLen := (aes.BlockSize - (len(c.tweak)+b+1)%aes.BlockSize) % aes.BlockSize
-	a := append([]int(nil), x[:u]...)
-	bh := append([]int(nil), x[u:]...)
-	for round := 0; round < CryptographicRounds; round++ {
-		width := u
-		if round%2 == 1 {
-			width = v
-		}
-		modulus := c.power(width)
-		y := c.roundY(p, round, b, bh, padLen)
-		y.Mod(y, modulus)
-		next := c.digitsValue(a)
-		next.Add(next, y)
-		next.Mod(next, modulus)
-		cD := c.valueDigits(next, width)
-		a = bh
-		bh = cD
+// decrypt applies validated FF1 decryption to x and returns a fresh digit
+// slice.
+func (c *ff1Cipher) decrypt(x []int) ([]int, error) {
+	if c == nil || c.cipher == nil {
+		return nil, fmt.Errorf("handyid: ff1: %w", ff1.ErrUninitializedCipher)
 	}
-	return append(a, bh...)
-}
-
-// decrypt applies FF1 decryption to x, returning a new digit slice.
-func (c *ff1Cipher) decrypt(x []int) []int {
-	n := len(x)
-	u := n / 2
-	v := n - u
-	p := buildFF1P(c.radix, n, u, len(c.tweak))
-	b := c.byteLength(v)
-	padLen := (aes.BlockSize - (len(c.tweak)+b+1)%aes.BlockSize) % aes.BlockSize
-	a := append([]int(nil), x[:u]...)
-	bh := append([]int(nil), x[u:]...)
-	for round := CryptographicRounds - 1; round >= 0; round-- {
-		width := u
-		if round%2 == 1 {
-			width = v
-		}
-		modulus := c.power(width)
-		// In the forward round the PRF consumed the right half before the
-		// swap, which is the current left half while reversing.
-		y := c.roundY(p, round, b, a, padLen)
-		y.Mod(y, modulus)
-		next := c.digitsValue(bh)
-		next.Sub(next, y)
-		next.Mod(next, modulus)
-		prevA := c.valueDigits(next, width)
-		a, bh = prevA, a
+	symbols, err := ff1IntsToSymbols(x)
+	if err != nil {
+		return nil, err
 	}
-	return append(a, bh...)
+	out, err := c.cipher.Decrypt(symbols, c.tweak)
+	if err != nil {
+		return nil, fmt.Errorf("handyid: ff1 decrypt: %w", err)
+	}
+	return ff1SymbolsToInts(out), nil
 }
 
 // cryptographicKey derives the dedicated AES-256 PRP key from the Structured
@@ -327,19 +191,23 @@ func (g *Generator) cryptoIntFromBits(bits []int) *big.Int {
 // a legal rank. Because FF1 is a permutation, the induced map on [0, N-1] is a
 // bijection; no arbitrary iteration cap is applied because a cap could reject
 // valid inputs and break the permutation.
-func (g *Generator) cycleWalk(rank *big.Int, decrypt bool) *big.Int {
+func (g *Generator) cycleWalk(rank *big.Int, decrypt bool) (*big.Int, error) {
 	current := new(big.Int).Set(rank)
 	for {
 		bits := g.cryptoBitsFromInt(current)
 		var nextBits []int
+		var err error
 		if decrypt {
-			nextBits = g.crypto.decrypt(bits)
+			nextBits, err = g.crypto.decrypt(bits)
 		} else {
-			nextBits = g.crypto.encrypt(bits)
+			nextBits, err = g.crypto.encrypt(bits)
+		}
+		if err != nil {
+			return nil, err
 		}
 		next := g.cryptoIntFromBits(nextBits)
 		if next.Cmp(g.featureTotal) < 0 {
-			return next
+			return next, nil
 		}
 		current = next
 	}
@@ -453,7 +321,10 @@ func (g *Generator) encodeCryptographicSlotBig(slot *big.Int) (string, error) {
 		return "", ErrExhausted
 	}
 	rank := new(big.Int).Sub(slot, big.NewInt(1))
-	permuted := g.cycleWalk(rank, false)
+	permuted, err := g.cycleWalk(rank, false)
+	if err != nil {
+		return "", err
+	}
 	return g.cryptoUnrank(permuted)
 }
 
@@ -467,7 +338,10 @@ func (g *Generator) decodeCryptographicSlotBig(code string) (*big.Int, error) {
 	if rank.Sign() < 0 || rank.Cmp(g.featureTotal) >= 0 {
 		return nil, ErrExhausted
 	}
-	original := g.cycleWalk(rank, true)
+	original, err := g.cycleWalk(rank, true)
+	if err != nil {
+		return nil, err
+	}
 	slot := original.Add(original, big.NewInt(1))
 	if slot.Sign() <= 0 || slot.Cmp(g.featureTotal) > 0 {
 		return nil, ErrExhausted

@@ -1,8 +1,5 @@
 using System;
-using System.Collections.Generic;
-using System.IO;
 using System.Numerics;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -126,11 +123,6 @@ public static class Generator
     private static extern int handyid_seed_verify_json([In] byte[] structuredSeed, [In] byte[] publicKey, [Out] byte[] output, nuint outputLength);
     [DllImport(NativeLibraryName, CallingConvention = CallingConvention.Cdecl)]
     private static extern int handyid_seed_remove_signature([In] byte[] structuredSeed, [Out] byte[] output, nuint outputLength);
-
-    static Generator()
-    {
-        NativeLibrary.SetDllImportResolver(typeof(Generator).Assembly, ResolveLibrary);
-    }
 
     // --- Original format v1 API (unchanged) ---
     public static string Encode(string seed, long slot, string? alphabet = null, int minLength = 0, int maxLength = 0)
@@ -452,59 +444,5 @@ public static class Generator
             case -39: throw new HandyIdException("unsupported_cryptographic_suite", "handyid: unsupported cryptographic suite");
             default: throw new HandyIdException("internal", $"handyid: internal error (status {status})");
         }
-    }
-
-    private static IntPtr ResolveLibrary(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
-    {
-        if (libraryName != NativeLibraryName) return IntPtr.Zero;
-        string? overridePath = Environment.GetEnvironmentVariable("HANDYID_LIBRARY");
-        if (!string.IsNullOrWhiteSpace(overridePath))
-        {
-            if (!File.Exists(overridePath)) throw new DllNotFoundException($"HANDYID_LIBRARY does not point to a file: {overridePath}");
-            return NativeLibrary.Load(overridePath);
-        }
-        string platformDirectory = PlatformDirectory();
-        string fileName = LibraryFileName();
-        foreach (string root in RootDirectories())
-        {
-            string candidate = Path.Combine(root, "dist", "c", platformDirectory, fileName);
-            if (File.Exists(candidate)) return NativeLibrary.Load(candidate);
-        }
-        return IntPtr.Zero;
-    }
-
-    private static string PlatformDirectory()
-    {
-        string os = RuntimeInformation.IsOSPlatform(OSPlatform.OSX) ? "darwin"
-            : RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "windows"
-            : RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ? "linux"
-            : throw new HandyIdException("library_not_found", "unsupported OS for handyid native library");
-        string arch = RuntimeInformation.ProcessArchitecture switch
-        {
-            Architecture.X64 => "amd64",
-            Architecture.Arm64 => "arm64",
-            Architecture.X86 => "386",
-            _ => RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(),
-        };
-        return $"{os}-{arch}";
-    }
-
-    private static string LibraryFileName()
-    {
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX)) return "libhandyid.dylib";
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return "handyid.dll";
-        return "libhandyid.so";
-    }
-
-    private static IEnumerable<string> RootDirectories()
-    {
-        var roots = new List<string> { Directory.GetCurrentDirectory() };
-        string? current = AppContext.BaseDirectory;
-        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(current); depth++)
-        {
-            roots.Add(current);
-            current = Path.GetDirectoryName(current.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-        }
-        return roots;
     }
 }

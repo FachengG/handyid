@@ -68,10 +68,18 @@ handyid validate -seed 42 -code JaD3x
 
 ## Supported platforms
 
-- Native binaries: macOS (darwin), Linux, Windows; amd64 (Intel) and arm64 (Apple
-  Silicon / ARM)
-- Each release supports current major OS versions (macOS, Linux, Windows); older
-  platforms can build from source: https://github.com/FachengG/handyid
+- Native static CLI binaries for a broad OS matrix with amd64/arm64 CPUs:
+  - macOS / darwin: amd64 (Intel), arm64 (Apple Silicon)
+  - Linux: amd64, arm64
+  - Windows: amd64, arm64
+  - FreeBSD: amd64, arm64
+  - OpenBSD: amd64, arm64
+  - NetBSD: amd64, arm64
+  - Solaris amd64, illumos amd64, DragonFly BSD amd64
+- Each release zip contains the platform binary plus documentation. The release
+  packaging step verifies that every target listed in `BUILD-INFO.txt` is present
+  before creating assets; older or exotic platforms can also build from source:
+  https://github.com/FachengG/handyid
 
 ## Release zip layout
 
@@ -83,20 +91,36 @@ handyid-cli-<version>-<os>-<arch>/
   README.zh-CN.md
 ```
 
-## Commands
+## Commands and discoverability
 
 ```text
 handyid encode    -seed SEED -slot N [-alphabet ALPHABET] [-min-length N] [-max-length N]
 handyid decode    -seed SEED -code CODE [-alphabet ALPHABET] [-min-length N] [-max-length N]
 handyid validate  -seed SEED -code CODE [-trim] [-alphabet ALPHABET] [-min-length N] [-max-length N]
+handyid suggest-corrections -code CODE [...]
+handyid seed generate|migrate|inspect|keygen|sign|verify|remove-signature [...]
 handyid alphabet  -seed SEED [-alphabet ALPHABET] [-min-length N] [-max-length N]
 handyid normalize -code CODE
 handyid version
+handyid help [COMMAND]             # or: handyid <command> -h / --help
 ```
 
-Every subcommand prints one JSON object to stdout. `decode` and `validate` include both
-`slot` (number) and `slot_text` (decimal string) so JavaScript callers can avoid
-precision loss above 2^53.
+Every subcommand prints one JSON object to stdout for success, and a JSON error object
+on stderr for usage/library failures with exit code `2`/`1`. `decode` and `validate`
+include both `slot` (number) and `slot_text` (decimal string) so JavaScript callers can
+avoid precision loss above 2^53. `handyid help`, `handyid <command> -h`, and
+`handyid seed <subcommand> -h` print human-readable flags and examples (to stdout, exit
+0), so scripts and AI agents can inspect capabilities without guessing. There are no
+interactive prompts.
+
+Examples of discovery:
+
+```bash
+handyid --help
+handyid help encode
+handyid help seed sign
+handyid seed sign -h
+```
 
 ## Examples
 
@@ -120,7 +144,7 @@ handyid normalize -code ' 57DF '
 # {"code":"57DF","ok":true}
 
 handyid version
-# {"build_version":"v1.0.7","format_version":1,"go_version":"go1.27.x","name":"handyid"}
+# {"build_version":"v1.0.8","format_version":1,"go_version":"go1.27.x","name":"handyid"}
 ```
 
 Custom alphabet and length bounds work the same way as the Go API:
@@ -199,7 +223,7 @@ handyid seed verify -seed "$SIGNED" -public-key "$PUBLIC"
 
 Complete API documentation (GitHub): https://github.com/FachengG/handyid/blob/main/bindings/cli/README.md
 
-Optional flags (disabled by default): `-checksum`, `-checksum-version`, `-enhanced`, `-cryptographic`, `-readability`, `-max-consecutive-same`, `-max-occurrences`, `-forbidden-pattern`, `-check-checksum-boundary`, `-structured-seed`, `-profile-file`, `-key-id`, `-signature-public-key`, `-allow-unverified-signature`.
+Optional flags (disabled by default): `-checksum`, `-checksum-version`, `-enhanced`, `-cryptographic`, `-readability`, `-max-consecutive-same`, `-max-occurrences`, `-forbidden-pattern`, `-check-checksum-boundary`, `-structured-seed`, `-profile-file`, `-key-id`, `-signature-public-key`, `-allow-unverified-signature`, `-producer-key`, `-producer-signature-length`, `-producer-signature-placement`.
 
 New commands: `suggest-corrections`, `seed generate|migrate|inspect|keygen|sign|verify|remove-signature`. `-min-length`/`-max-length` are total ID lengths including checksum when checksum is enabled. See [Optional Features](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.md) for JSON configs, Structured Seed layout, signature states, and capacity limits.
 

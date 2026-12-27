@@ -262,3 +262,56 @@ func TestCLIErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestCLICommandHelpDiscoverability(t *testing.T) {
+	// Top-level help includes workflow examples and points to command help.
+	code, stdout, stderr := runCLI("--help")
+	if code != 0 || stderr != "" {
+		t.Fatalf("--help exit=%d stderr=%q", code, stderr)
+	}
+	for _, want := range []string{"Examples:", "handyid encode -seed 42 -slot 42", "help [COMMAND]", "seed sign"} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("top-level help missing %q:\n%s", want, stdout)
+		}
+	}
+	code, stdout, stderr = runCLI("help")
+	if code != 0 || stderr != "" || stdout == "" {
+		t.Fatalf("help exit=%d stderr=%q", code, stderr)
+	}
+
+	// Command-level -h/--help prints human-readable flags to stdout and exits 0.
+	code, stdout, stderr = runCLI("encode", "-h")
+	if code != 0 || stderr != "" {
+		t.Fatalf("encode -h exit=%d stderr=%q", code, stderr)
+	}
+	for _, want := range []string{"Usage: handyid encode [flags]", "-seed", "-slot", "-producer-key", "1-based slot"} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("encode help missing %q:\n%s", want, stdout)
+		}
+	}
+	code, stdout, stderr = runCLI("help", "decode")
+	if code != 0 || stderr != "" || !strings.Contains(stdout, "-code") {
+		t.Fatalf("help decode exit=%d stderr=%q stdout=%q", code, stderr, stdout)
+	}
+	code, stdout, stderr = runCLI("help", "seed", "sign")
+	if code != 0 || stderr != "" || !strings.Contains(stdout, "-private-key") {
+		t.Fatalf("help seed sign exit=%d stderr=%q stdout=%q", code, stderr, stdout)
+	}
+	code, stdout, stderr = runCLI("seed", "--help")
+	if code != 0 || stderr != "" {
+		t.Fatalf("seed --help exit=%d stderr=%q", code, stderr)
+	}
+	for _, want := range []string{"generate", "migrate", "inspect", "keygen", "sign", "verify", "remove-signature"} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("seed help missing subcommand %q:\n%s", want, stdout)
+		}
+	}
+	code, _, stderr = runCLI("seed")
+	if code != 2 || !strings.Contains(stderr, "keygen") || !strings.Contains(stderr, "remove-signature") {
+		t.Fatalf("seed without subcommand exit=%d stderr=%q", code, stderr)
+	}
+	code, _, stderr = runCLI("help", "does-not-exist")
+	if code != 2 || !strings.Contains(stderr, "unknown help topic") {
+		t.Fatalf("unknown help topic exit=%d stderr=%q", code, stderr)
+	}
+}

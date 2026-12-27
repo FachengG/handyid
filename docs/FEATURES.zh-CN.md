@@ -69,11 +69,13 @@ JSON 配置：`{"checksum":{"enabled":true,"version":1}}`。
 
 配置：`ReadabilityOptions` / JSON `{"readability":{"enabled":true,"max_consecutive_same":2,"max_total_occurrences_per_character":0,"forbidden_patterns":["RRR"],"check_checksum_boundary":false}}`。
 
-- `max_consecutive_same`：数据部分连续相同字符上限；0 表示默认 2（禁止 `RRR`，允许 `RR`）；设为 1 即禁止任意相邻相同字符。
-- `max_total_occurrences_per_character`：单字符最大总出现次数（0 不限）。
-- `forbidden_patterns`：禁止出现的子串（字符必须在 alphabet 内；规范化时排序去重）。
-- `check_checksum_boundary`：需同时启用 checksum，将连续重复限制扩展到 data 与 checksum 连接处；Enhanced 强制为 true 且 `max_consecutive_same=1`，即限制覆盖整个最终 ID。
-- 实现：确定性 rank/unrank 受限编码（有限状态 DP / Aho-Corasick + 合法 rank 的 affine 置换）；不使用拒绝采样，不做事后字符替换，无碰撞；容量按每个长度段合法字符串数量精确累加；某段容量为 0 返回 `readability_capacity`。
+所有 readability 检查都作用于**完整的最终生成 ID**（启用 checksum 时为数据字符加末尾校验字符），而不仅是数据段。未启用 checksum 时最终 ID 就是数据段。
+
+- `max_consecutive_same`：整个最终 ID 中连续相同字符的上限；0 表示默认 2（禁止 `RRR`，允许 `RR`）；设为 1 即禁止整个最终 ID 中任意相邻相同字符，包括 data/checksum 边界。
+- `max_total_occurrences_per_character`：整个最终 ID 中单字符最大总出现次数，包含校验字符（0 不限）。
+- `forbidden_patterns`：整个最终 ID 中禁止出现的子串，包括在末尾或跨 data/checksum 边界由校验字符补全的模式；字符必须在 alphabet 内；规范化时排序去重。
+- `check_checksum_boundary`：为兼容保留（未启用 checksum 时显式设为 true 会报错）。只要同时启用 checksum 与 readability，所有 readability 检查都会自动覆盖校验字符，因此省略该字段或设为 false 不会削弱整个最终 ID 的约束。Enhanced 设置 `max_consecutive_same=1`，同样覆盖整个最终 ID。
+- 实现：确定性 rank/unrank 受限编码，作用域是**合法最终 ID 空间**（有限状态 DP / Aho-Corasick + 合法 rank 的 affine 置换）。违反任意规则的候选（data/checksum 边界相邻重复、校验字符补全禁用模式、校验字符使单字符次数超限）会在确定性枚举中被跳过，但合法最终 ID 被压缩为连续 rank，映射仍是双射：`decode(encode(slot)) == slot`，不需要数据库，也不需要重试循环；不使用拒绝采样，不做事后字符替换。容量按每个长度段合法字符串数量精确累加；某段容量为 0 返回 `readability_capacity`；超出容量的 slot 返回 `exhausted`。Cryptographic 模式在同一个合法 ID 集合上置换 rank；Ed25519 签名只附加在 Structured Seed 上，不改变或追加到 ID，因此启用签名时生成的 ID 依然满足全部 readability 规则。
 
 说明：`ValidateChecksum` 只校验 checksum 格式与校验位（不需要 Seed，不应用 readability 规则）；`ValidateCode` 会校验所有已启用的格式规则（含 readability）。
 
@@ -146,6 +148,62 @@ JSON 结构（`schema_version` 可省略，当前为 1；未知字段向后兼�
 验证状态：`unsigned`（未签名，不算错误）、`signed_not_verified`（已签名但未提供可信公钥，错误 `trusted_public_key_required`）、`valid`、`invalid`（错误公钥或内容被修改，错误 `signature_verification_failed`），解析错误 `unsupported_signature_algorithm` / `unsupported_signature_version` / `malformed_signature_block`。绝不把无效/不支持签名静默降级为未签名。CLI encode/decode 使用已签名 seed 需要 `-signature-public-key`，除非显式 `-allow-unverified-signature`；无效签名始终失败。`seed remove-signature` 是显式操作并提示移除来源证明。签名/换钥/重签/移除签名都不改变 ID。
 
 安全边界：Ed25519 不加密 Seed；获得 Seed 的人仍可读取使用；有效签名只证明持有对应私钥，不自动证明现实身份；SHA-256 与 checksum 都不是认证。HKDF-SHA-256 内部使用 HMAC-SHA-256 做密钥派生，但没有单独的 HMAC Authentication Tag，也没有防伪认证字符或为此增加的 ID 长度。
+
+## 短生产者签名（ID tag；显式开启，在线验证）
+
+短生产者签名是可配置、**默认关闭**的功能（`Options.Signature` / JSON `{"signature":{"enabled":true,"length":4,"placement":"after_checksum"}}`），在生成的 ID 末尾或校验位前后加入固定长度的 **tag**。当其为 nil 或 `enabled=false` 时，现有 Basic/Enhanced 输出、容量、`Generator.Format` 的零值元数据、Structured Seed 规范化配置字节/摘要以及旧 seed 均保持不变。它是基于共享密钥的 HMAC-SHA-256 hash-ring 分桶值，不是完整的非对称签名，适用于服务端/在线验证并配合严格的尝试限制（例如连续 10 次失败后拒绝/封禁）。
+
+### 布局与配置
+
+`unid` 表示编码数据部分，支持的最终布局：
+
+| 配置 | 最终生成 ID |
+| --- | --- |
+| 都关闭 | `unid` |
+| 仅 checksum | `unid + checksum` |
+| 仅 signature | `unid + sign` |
+| 两者，`placement = "after_checksum"`（默认） | `unid + checksum + sign` |
+| 两者，`placement = "before_checksum"` | `unid + sign + checksum` |
+
+- **checksum 和 signature 都只依赖 `unid`**：checksum 是现有 Damm 校验字符，只由 unid 计算；signature 的 HMAC 输入也只包含 `unid`（不包含 checksum，也不包含 placement）。两者的取值相互独立且不受排列顺序影响。
+- `SignatureOptions`：`Enabled bool`、`Length int`（`0` 表示默认 `4`；有效范围 `1..32`）、`Placement string`（`""` 表示 `after_checksum`；可选 `after_checksum` / `before_checksum`；`before_checksum` 必须启用 checksum）。
+- **Structured Seed 持久化与向前兼容**：布局记录为 `features.signature = {"enabled":true,"length":N,"placement":"..."}`，否则恢复时无法知道切分位置。关闭签名功能时该字段整体省略；旧 Structured Seed 没有该字段也能照常解析，且原有规范化配置字节/摘要保持不变。旧版本遇到新字段会明确拒绝而不是误解。签名密钥永远不会写入 Options 或 Structured Seed。
+- `Generator.Format()` 暴露 `SignatureEnabled`、`SignatureAlgorithm`、`SignatureLength`、`SignaturePlacement`。
+- `Options.MinLength`/`MaxLength` 仍然约束未签名的核心长度（`unid`，启用 checksum 时含 checksum）；签名 tag 会在最终总长度上增加 `SignatureLength` 个字符。
+
+### 全串 readability 与算法化 tag 选择（无暴力枚举）
+
+所有 readability 规则（`max_consecutive_same`、`max_total_occurrences_per_character`、`forbidden_patterns`）作用于配置顺序下的完整最终生成字符串，包括：
+
+- `unid` 开头/内部/结尾；
+- `unid` ↔ `checksum` 边界（after_checksum）；
+- `checksum` ↔ `sign` 边界（after_checksum）；
+- `unid` ↔ `sign` 与 `sign` ↔ `checksum` 边界（before_checksum）；
+- tag 内部所有位置直到最后一位。
+
+tag 选择使用精确 DP rank/unrank，不是暴力扫描：
+
+1. 计算 hash-ring 桶：`start = HMAC-SHA-256(key, domain || algorithm || version || length || unid) mod base^length`。
+2. 计算 `C`：在配置布局、前缀状态以及（before_checksum 时）固定尾部 checksum 下，长度为 `Length` 的合法 tag 字符串的精确数量。`C` 统计从前缀继续的全部合法后缀，覆盖边界相邻、连续重复、出现次数、跨入 tag/checksum 的禁用模式以及 tag/checksum 内部规则；使用记忆化有限状态 DP（适用时用对称压缩 DP）。
+3. 通过 `index = start mod C` 映射到合法后缀空间，再按配置 alphabet 顺序做 `tag = Unrank_C(index)`。不合法的位置（如相邻重复或边界碰撞）在排名中被整体跳过——等价于直接跳到下一个合法位置，不需要线性探测。
+4. 若 `C == 0`（规则下该长度不存在合法 tag 后缀），返回 `ErrIDSignatureExhausted`（`id_signature_exhausted`），不会输出非法 ID。
+
+验签按配置布局切出固定长度后缀，校验核心/checksum 与完整最终 ID 的 readability，再用同一 key 和 `unid` 重算完全相同的 bucket → rank/unrank 计算，并常量时间比较 tag；不需要数据库、不保存 offset/nonce，跨进程稳定可复现。
+
+### API 与 CLI
+
+- Go API：`Generator.SignSlot(slot, key)`、`Generator.SignSlotBig(slotBig, key)`、`Generator.VerifySignedID(code, key)`、`Generator.DecodeSignedSlot(code, key)`、`Generator.DecodeSignedSlotBig(code, key)`。签名长度和 placement 来自 `Options.Signature`。启用签名功能后，无密钥的 `EncodeSlot`/`DecodeSlot` 返回 `ErrIDSignatureKeyRequired`，应使用签名方法。
+- `VerifiedSignedID` 包含 `Code`、`Unid`、`Checksum`、`Core`（`unid+checksum`）、`Tag`、`Slot`。
+- 密钥：至少 16 字节（推荐 32 随机字节）的生产者共享 key，与 Seed、Ed25519 密钥分开管理；密钥保管与失败尝试限制/封禁由应用负责。
+- CLI：`handyid encode ... -producer-key KEY [-producer-signature-length N] [-producer-signature-placement after_checksum|before_checksum]` 生成带签名 ID；`handyid decode ... -producer-key KEY [-producer-signature-length N] [-producer-signature-placement ...]` 验签并恢复 slot。`KEY` 支持 base64url、base64 或 hex。`-producer-signature-length/-placement` 必须配合 `-producer-key`；profile 文件暂不与 `-producer-key` 组合。
+
+### 安全强度与离线验证（重要）
+
+tag 熵不超过 `min(256, log2(C)) <= min(256, length * log2(base))` bit（`base` 为 alphabet 字符数）；readability 约束会使 `C` 小于 `base^length`。
+
+- 默认 **4 位**在默认 base 20 下最多 `20^4 = 160,000` 个桶，约 **17.3 bit**（3 位为 8,000 个，约 13.0 bit）。它只作为在线验证时的轻量级**来源/生产者检查**，依赖严格的失败次数限制/封禁，**不足以安全离线验证**，也不能单独当作攻击防护。
+- 若要**安全离线验证并达到足够暴力破解复杂度**，建议至少 **128 bit** tag 熵：`length >= ceil(128 / log2(base))`。默认 base 20 需要 **30 位**（`20^30 ≈ 2^129.7`；29 位约 125.3 bit，低于 128）；base 32 需要 26 位（`2^130`）；base 64 需要 22 位（`2^132`）。readability 约束可能进一步降低 `C` 和有效 bit 数，需要严格 128 bit 余量时请增加长度。HMAC-SHA-256 tag 最多 256 bit 熵，最大长度 32，因此 alphabet 至少 16 个字符才能在支持范围内达到 128 bit。
+- 防范在线攻击（重复猜测、撞库、重放、限流、失败 N 次后封禁等）与 tag 长度是**另一个话题**；无论长度多少，都应使用高熵共享密钥、TLS、过期/防重放控制，并实施严格限流与封禁。
 
 ## CLI 摘要
 

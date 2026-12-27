@@ -631,13 +631,15 @@ func TestReadabilityWithChecksumAndBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if withBoundary.TotalSlots() >= withoutBoundary.TotalSlots() {
-		t.Fatalf("boundary capacity %d should be smaller than non-boundary %d",
-			withBoundary.TotalSlots(), withoutBoundary.TotalSlots())
+	// Readability rules always constrain the whole final ID (Data + Checksum),
+	// so omitting or setting CheckChecksumBoundary changes neither capacity nor
+	// accepted codes.
+	if withoutBoundary.TotalSlots() != withBoundary.TotalSlots() {
+		t.Fatalf("whole-ID boundary capacity %d != explicit boundary capacity %d",
+			withoutBoundary.TotalSlots(), withBoundary.TotalSlots())
 	}
-	// Data width 3 with no triple repeats: 8000 - 20 = 7980.
-	if withoutBoundary.TotalSlots() != 7980 {
-		t.Fatalf("no-triple data capacity = %d, want 7980", withoutBoundary.TotalSlots())
+	if !withoutBoundary.Format().CheckChecksumBoundary {
+		t.Fatal("whole-ID readability did not report CheckChecksumBoundary")
 	}
 	seen := make(map[string]struct{}, withBoundary.TotalSlots())
 	for slot := int64(1); slot <= withBoundary.TotalSlots(); slot++ {
@@ -654,6 +656,9 @@ func TestReadabilityWithChecksumAndBoundary(t *testing.T) {
 				t.Fatalf("code %q violates boundary consecutive rule at %d", code, i)
 			}
 		}
+		if codeA, err := withoutBoundary.EncodeSlot(slot); err != nil || codeA != code {
+			t.Fatalf("implicit boundary encode %d = %q, %v; want %q", slot, codeA, err, code)
+		}
 		if _, exists := seen[code]; exists {
 			t.Fatalf("duplicate code %q", code)
 		}
@@ -669,9 +674,36 @@ func TestReadabilityWithChecksumAndBoundary(t *testing.T) {
 			t.Fatalf("decode %q = %d, %v; want %d", code, decoded, err, slot)
 		}
 	}
+	// Find a checksum-valid code whose only readability violation is a
+	// triple run across the Data/Checksum boundary; both configurations must
+	// reject it because readability covers the whole final ID.
+	ctx, _ := newChecksumContext(BaseAlphabet, ChecksumVersion1)
+	var boundaryViolation string
+	for a := 0; a < len(BaseAlphabet) && boundaryViolation == ""; a++ {
+		for b := 0; b < len(BaseAlphabet) && boundaryViolation == ""; b++ {
+			if a == b {
+				continue
+			}
+			data := []byte{BaseAlphabet[a], BaseAlphabet[b], BaseAlphabet[b]}
+			checksum := ctx.checkSymbol(data)
+			if checksum == data[2] {
+				boundaryViolation = string(data) + string(checksum)
+			}
+		}
+	}
+	if boundaryViolation == "" {
+		t.Fatal("could not find a boundary-only triple-run violation")
+	}
+	for name, gen := range map[string]*Generator{"implicit": withoutBoundary, "explicit": withBoundary} {
+		if gen.ValidCode(boundaryViolation) {
+			t.Fatalf("%s ValidCode accepted boundary-only violation %q", name, boundaryViolation)
+		}
+		if _, err := gen.DecodeSlot(boundaryViolation); !errors.Is(err, ErrReadabilityViolation) {
+			t.Fatalf("%s boundary-only decode error = %v, want ErrReadabilityViolation", name, err)
+		}
+	}
 	// A checksum-valid code that violates readability must be rejected with
 	// ErrReadabilityViolation.
-	ctx, _ := newChecksumContext(BaseAlphabet, ChecksumVersion1)
 	violatingData := "RRR"
 	violating := violatingData + string(ctx.checkSymbol([]byte(violatingData)))
 	if _, err := withBoundary.DecodeSlot(violating); !errors.Is(err, ErrReadabilityViolation) {
@@ -857,7 +889,7 @@ func TestReadabilityValidationErrorsAndCapacityExhaustion(t *testing.T) {
 func TestReadabilityCompressedDPMatchesGeneralBruteForce(t *testing.T) {
 	// Compare compressed DP engine against general DP engine on a small case.
 	alphabet := "ABC"
-	table := &checksumTable20
+	var table *[20][20]byte // no checksum for this small base-3 comparison
 	// General engine: force non-compressed by adding a pattern that never
 	// matches (all characters length? pattern longer than width so unreachable).
 	width := 4

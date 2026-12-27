@@ -1,6 +1,6 @@
 {
   "name": "handyid",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "Deterministic, reversible, handwriting-friendly short IDs with optional checksum, readability, Structured Seeds, Ed25519 signatures (JavaScript/TypeScript over WebAssembly).",
   "type": "module",
   "main": "./handyid.mjs",

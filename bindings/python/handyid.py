@@ -28,7 +28,7 @@ import ctypes
 import hashlib
 import json
 import os
-import platform
+import sys
 from pathlib import Path
 from typing import Any, Final, NamedTuple
 
@@ -514,7 +514,14 @@ _ERRORS: Final = {
 
 
 def _machine_arch() -> str:
-    machine = platform.machine().lower()
+    if hasattr(os, "uname"):
+        machine = os.uname().machine.lower()
+    else:
+        machine = (
+            os.environ.get("PROCESSOR_ARCHITEW6432")
+            or os.environ.get("PROCESSOR_ARCHITECTURE")
+            or ""
+        ).lower()
     return {
         "x86_64": "amd64",
         "amd64": "amd64",
@@ -528,14 +535,14 @@ def _library_candidates() -> list[Path]:
     root = module_dir.parents[1] if module_dir.name == "handyid" else module_dir.parents[1]
     arch = _machine_arch()
     dist = root / "dist" / "c"
-    system = platform.system()
-    if system == "Darwin":
+    system = sys.platform
+    if system == "darwin":
         names = ("libhandyid.dylib",)
         platform_dir = f"darwin-{arch}"
-    elif system == "Linux":
+    elif system.startswith("linux"):
         names = ("libhandyid.so",)
         platform_dir = f"linux-{arch}"
-    elif system in ("Windows", "CYGWIN_NT", "MSYS_NT"):
+    elif system.startswith(("win32", "cygwin", "msys")):
         names = ("handyid.dll", "libhandyid.dll")
         platform_dir = f"windows-{arch}"
     else:

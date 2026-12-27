@@ -4,6 +4,74 @@ All notable changes to `handyid` are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.0.8] - 2026-12-27
+
+### Added
+- Optional **short producer signature (ID tag)**: `Options.Signature`
+  (`enabled`, `length` default 4 in 1..32, `placement` `after_checksum` or
+  `before_checksum`) and Go API
+  `Generator.SignSlot`/`SignSlotBig`/`VerifySignedID`/`DecodeSignedSlot(Big)`
+  plus CLI `-producer-key` / `-producer-signature-length` /
+  `-producer-signature-placement`. Supported layouts are `unid`, `unid+checksum`,
+  `unid+sign`, `unid+checksum+sign`, and `unid+sign+checksum`; checksum and
+  signature are computed from the unid part only. The layout is stored in
+  Structured Seed `features.signature` (omitted when disabled so existing
+  canonical bytes/digests and old seeds remain backward compatible). Tag
+  selection maps the shared-key HMAC-SHA-256 hash-ring bucket through exact DP
+  rank/unrank over readability-valid suffix strings for the complete final ID
+  and its boundaries (no brute-force scan); zero valid suffixes returns
+  `id_signature_exhausted`. Wrong key/tag/core or tampering returns
+  `id_signature_verification_failed`. Default 4 chars (~17.3 bits at base 20) is
+  only a lightweight online source check; safe offline verification needs at
+  least 128 bits (~30 chars at base 20). This is an online, rate-limited
+  authenticator, not a full public-key signature; see `SECURITY.md`.
+
+### Security
+- Enforced least-privilege binding loaders to reduce the vulnerability surface and
+  avoid Socket.dev capability alerts: the JS/WASM loader performs no network access
+  (no `fetch`), the Python loader avoids `platform`/shell-style probing, and the C#
+  loader avoids reflection/dynamic native-library resolution. See `SECURITY.md`.
+
+### Changed
+- Strengthened the in-tree FF1 implementation (adapted inside private from
+  the same-author `github.com/FachengG/fpe` v1.0.0 design) while keeping zero
+  external module dependencies: per-call strict validation (key/radix, input
+  length, tweak length, symbol range, and SP 800-38G Rev.1 draft domain floor
+  `radix^n >= 1,000,000`), exact integer `b`/`d`/domain arithmetic, per-call
+  scratch buffers with forward-AES-only PRF, and regression tests for
+  validation, input/tweak isolation, leading zeros, and concurrency. Existing
+  cryptographic outputs and golden vectors are unchanged.
+- JavaScript/TypeScript loader no longer fetches WASM: removed the `fetch` call to resolve
+  Socket "Network access" alerts. Browsers now load `handyid-js.wasm` with their own asset
+  pipeline and pass `wasmBytes` to `loadHandyID()` (`wasmExecURL` remains optional);
+  Node.js default file discovery and all identifier behavior are unchanged.
+- Python binding no longer imports `platform`; platform/architecture detection uses
+  `sys.platform`, `os.uname()`, and environment fallbacks, resolving Socket "Shell access"
+  alerts. `HANDYID_LIBRARY` and `dist/c/<os>-<arch>/` lookup are preserved.
+- C# binding no longer uses `System.Reflection` or `NativeLibrary.SetDllImportResolver`;
+  the shared library now resolves through standard .NET P/Invoke search paths (copy it
+  next to the app or set the OS loader path). This resolves Socket "Uses eval" alerts;
+  `scripts/test-bindings.sh` copies the library beside the test assembly.
+
+- Whole-ID readability guarantee: every readability rule
+  (`max_consecutive_same`, `max_total_occurrences_per_character`,
+  `forbidden_patterns`) now applies to the complete final generated ID,
+  including the trailing checksum character when checksum is enabled; the
+  `check_checksum_boundary` flag is no longer able to exclude the checksum.
+  Colliding candidates (adjacent duplicate at the data/checksum boundary, a
+  forbidden pattern completed by the checksum, or an occurrence limit exceeded
+  by the checksum) are skipped in deterministic rank/unrank generation while
+  keeping an exact reversible bijection (`decode(encode(slot)) == slot`) with
+  no database or retry loop. Cryptographic mode permutes ranks over the same
+  valid-ID set; Ed25519 signatures attach only to Structured Seeds and never
+  change IDs. Added collision-focused tests that prove actual violations are
+  skipped and rejected with explicit errors (`readability_capacity` /
+  `exhausted`).
+
+### Unchanged
+- No identifier format, output, or golden-vector changes for existing Basic,
+  Enhanced, and default configurations.
+
 ## [1.0.7] - 2026-12-27
 
 ### Added (all optional features; disabled by default)

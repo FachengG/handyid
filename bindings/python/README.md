@@ -57,6 +57,10 @@ Identifiers frequently pass through human hands: labels, delivery tickets, equip
 - Clear `InvalidCodeError` messages that list the allowed alphabet and length range for
   manual entry.
 - Custom alphabets and length bounds (`1..32`, int64-safe) persisted with stored IDs.
+- A least-privilege loader: no `platform` import, no shell/subprocess calls, and no
+  dynamic code execution; OS/architecture detection uses `sys.platform`, `os.uname()`,
+  and environment fallbacks. This reduces the vulnerability surface and avoids
+  shell-access capability flags from package security scanners.
 
 ### Recommended practice
 

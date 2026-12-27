@@ -688,8 +688,9 @@ try {
 API:
 
 - `loadHandyID(options?)` — loads the module; returns a frozen object cached per ES module
-  instance. `options.wasmURL` and `options.wasmExecURL` override the default
-  `dist/wasm/` locations.
+  instance. Node.js finds `dist/wasm/` (or bundled files) by default and supports
+  `options.wasmURL`/`options.wasmExecURL` overrides; browsers must pass
+  `options.wasmBytes` (an `ArrayBuffer` or view of `handyid-js.wasm`).
 - `constants` — `{ formatVersion: 1, minLength: 4, maxLength: 12, totalSlots: 4311578947360000n, baseAlphabet: "3457DFHJPRTaefhjnrty" }`.
 - `encode(seed, slot, alphabet?)`, `decode(seed, code, alphabet?)`,
   `alphabet(seed, alphabet?)`, `normalize(input)`.
@@ -705,12 +706,17 @@ Runtime notes:
 
 - **Node.js:** the wrapper dynamically imports `wasm_exec.js` and reads the wasm file
   with `node:fs/promises`; no npm dependencies.
-- **Browser:** either preload `dist/wasm/wasm_exec.js` with a `<script>` tag or let the
-  wrapper import it, serve `handyid-js.wasm` (and `wasm_exec.js`) from your origin, and
-  call `await loadHandyID({ wasmURL: "/path/handyid-js.wasm", wasmExecURL: "/path/wasm_exec.js" })`.
-  Only one initialized instance is cached per ES module instance.
+- **Browser:** the wrapper makes no network requests. Load `handyid-js.wasm` with your
+  app's asset pipeline (or your own request) and pass its bytes:
+  `await loadHandyID({ wasmBytes })`. Preload `wasm_exec.js` with a `<script>` tag, let
+  the wrapper import it from the package, or pass `wasmExecURL`. Only one initialized
+  instance is cached per ES module instance.
 - **TypeScript:** `bindings/js/handyid.d.ts` provides declarations (bundled in the npm
   package layout).
+- **Least privilege:** the JS wrapper performs no network requests, the Python loader
+  avoids `platform`/shell-style probing, and the C# loader avoids reflection/dynamic
+  native resolution, reducing the vulnerability surface and avoiding capability alerts
+  in dependency scanners. See `SECURITY.md`.
 
 Run the parity test:
 
@@ -754,9 +760,9 @@ const ok: boolean = handyid.valid("42", "Hae3");         // true
 The repository `bindings/js/package.json` describes the source package metadata;
 `scripts/package-js.sh` stages the release npm tarball with `handyid-js.wasm` and
 `wasm_exec.js` bundled next to `handyid.mjs` (the wrapper resolves the bundled files
-first and falls back to `../../dist/wasm/` inside this repository). You can also serve
-the WASM files separately and pass `wasmURL`/`wasmExecURL` to `loadHandyID`. Type
-checking:
+first and falls back to `../../dist/wasm/` inside this repository). In browsers, pass
+the wasm bytes explicitly as `wasmBytes` (with optional `wasmExecURL`); Node.js can also
+use `wasmURL`/`wasmExecURL` overrides. Type checking:
 
 ```bash
 npx -y -p typescript@latest tsc -p bindings/js/tsconfig.json
@@ -847,10 +853,11 @@ HANDYID_LIBRARY="$PWD/dist/c/darwin-arm64/libhandyid.dylib" \
 
 [`bindings/csharp/src/HandyID.cs`](csharp/src/HandyID.cs) provides P/Invoke bindings
 over the C shared library for **.NET 6+** (`HandyId.csproj` targets `net6.0`; the test project runs on .NET 8). All
-methods on the static `HandyId.Generator` class are stateless and thread-safe. The native
-library is located from the `HANDYID_LIBRARY` environment variable or
-`dist/c/<os>-<arch>/libhandyid.{dylib,so}` / `handyid.dll` relative to the current
-directory or the application base directory's parent chain.
+methods on the static `HandyId.Generator` class are stateless and thread-safe. P/Invoke
+uses standard platform library discovery: place `libhandyid.{dylib,so}` / `handyid.dll`
+next to the application or on the OS loader path (`DYLD_LIBRARY_PATH` on macOS,
+`LD_LIBRARY_PATH` on Linux, `PATH` on Windows). Development builds can copy it from
+`dist/c/<os>-<arch>/`.
 
 ```csharp
 using HandyId;
@@ -913,8 +920,9 @@ the C shared library is still required at runtime. Run its parity test with the 
 (the library itself targets .NET 6+):
 
 ```bash
-HANDYID_LIBRARY="$PWD/dist/c/darwin-arm64/libhandyid.dylib" \
-  dotnet run --project bindings/csharp/tests/HandyId.Tests.csproj -c Release
+dotnet build bindings/csharp/tests/HandyId.Tests.csproj -c Release -o /tmp/handyid-csharp
+cp dist/c/darwin-arm64/libhandyid.dylib /tmp/handyid-csharp/
+dotnet /tmp/handyid-csharp/HandyId.Tests.dll
 ```
 
 The test verifies the golden vectors, seed `42` examples, `TotalSlotsForAlphabet`,

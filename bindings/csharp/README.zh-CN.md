@@ -39,6 +39,9 @@ C# 绑定是围绕 **Go 编译原生核心**（`libhandyid.so` / `libhandyid.dyl
 - 围绕 Go 编译原生核心的轻量 P/Invoke 封装，无第三方依赖，运行时无需 Go 工具链。
 - 清晰的异常信息，列出手工录入时允许的字母表和长度范围。
 - 自定义字母表和长度范围（`1..32`，int64 安全），与存储的 ID 一起持久化。
+- 最小权限 P/Invoke 绑定：不使用 `System.Reflection`、不自定义动态 `DllImport` 解析器、
+  不访问 shell；原生库使用标准 .NET 查找路径。这可减小漏洞面，并避免包安全扫描器报告
+  动态代码执行能力。
 
 ### 实践建议建议
 
@@ -69,8 +72,9 @@ catch (HandyIdException error)
 ## 要求
 
 - **.NET 6+**（`HandyId.csproj` 目标框架为 `net6.0`；测试使用 .NET 8 SDK 运行）
-- 来自匹配 `handyid-c-*` 发布 zip 包的平台 C 共享库。它从 `HANDYID_LIBRARY`，或相对于
-  工作目录、应用程序基目录及其父目录的 `dist/c/<os>-<arch>/` 中查找
+- 来自匹配 `handyid-c-*` 发布 zip 包的平台 C 共享库。将其放在应用同目录或系统库加载
+  路径（macOS 的 `DYLD_LIBRARY_PATH`、Linux 的 `LD_LIBRARY_PATH`、Windows 的 `PATH`）；
+  开发构建可从 `dist/c/<os>-<arch>/` 复制
 - 每个版本支持 .NET 6+；更旧的 .NET 版本请从源码构建或适配：
   https://github.com/FachengG/handyid
 
@@ -86,8 +90,9 @@ handyid-csharp-<version>/
   README.zh-CN.md
 ```
 
-将 `HandyID.cs` 添加到你的项目，或引用 `HandyId.csproj`。同时提供平台原生库（例如设置
-`HANDYID_LIBRARY=/path/to/libhandyid.so`）。
+将 `HandyID.cs` 添加到你的项目，或引用 `HandyId.csproj`。同时将平台原生库
+（`libhandyid.so`、`libhandyid.dylib` 或 `handyid.dll`）复制到构建后的应用同目录，或
+通过系统库加载路径暴露其目录。
 
 ## 快速开始
 

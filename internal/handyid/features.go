@@ -34,6 +34,17 @@ type ChecksumOptions struct {
 	Version int  `json:"version,omitempty"`
 }
 
+// SignatureOptions configures the optional short producer signature (ID tag)
+// layout. The signing key is never stored in Options or Structured Seeds.
+// Length 0 selects DefaultIDSignatureLength (4); Placement "" selects
+// SignaturePlacementAfterChecksum. When checksum is disabled, placement must
+// be after_checksum (the layout is simply unid + signature).
+type SignatureOptions struct {
+	Enabled   bool   `json:"enabled,omitempty"`
+	Length    int    `json:"length,omitempty"`
+	Placement string `json:"placement,omitempty"`
+}
+
 var (
 	// ErrChecksumNotEnabled is returned by ValidateChecksum when the supplied
 	// options do not enable the checksum feature.
@@ -71,6 +82,16 @@ var (
 	// ErrReadabilityCapacity is returned when readability rules leave zero
 	// valid strings for a configured length segment.
 	ErrReadabilityCapacity = errors.New("handyid: readability rules leave zero capacity in a length segment")
+	// ErrInvalidIDSignaturePlacement is returned when the configured signature
+	// placement is unsupported or used without the checksum feature.
+	ErrInvalidIDSignaturePlacement = errors.New("handyid: invalid signature placement")
+	// ErrSignatureNotEnabled is returned when a signed-ID method is called on
+	// a Generator whose Options did not enable the signature feature.
+	ErrSignatureNotEnabled = errors.New("handyid: signature feature is not enabled")
+	// ErrIDSignatureKeyRequired is returned by unsigned EncodeSlot/DecodeSlot
+	// methods when the signature feature is enabled and a signing/verifying
+	// key is required via SignSlot/VerifySignedID instead.
+	ErrIDSignatureKeyRequired = errors.New("handyid: signature key required; use SignSlot/VerifySignedID")
 	// ErrStructuredSeedOptionsConflict is returned when a Structured Seed is
 	// supplied together with explicit non-zero Options that do not match the
 	// configuration stored in that seed. Decoding never silently overrides the
@@ -103,7 +124,33 @@ func featureOptionsEnabled(options Options) bool {
 	}
 	checksum := options.Checksum != nil && options.Checksum.Enabled
 	readability := options.Readability != nil && options.Readability.Enabled
-	return checksum || readability
+	signature := options.Signature != nil && options.Signature.Enabled
+	return checksum || readability || signature
+}
+
+func resolveSignatureOptions(options Options) (SignatureOptions, error) {
+	if options.Signature == nil || !options.Signature.Enabled {
+		return SignatureOptions{}, nil
+	}
+	resolved := *options.Signature
+	if resolved.Length == 0 {
+		resolved.Length = DefaultIDSignatureLength
+	}
+	if resolved.Length < 1 || resolved.Length > MaxIDSignatureLength {
+		return SignatureOptions{}, fmt.Errorf("%w: length must be in 1..%d (got %d)",
+			ErrInvalidIDSignatureLength, MaxIDSignatureLength, resolved.Length)
+	}
+	if resolved.Placement == "" {
+		resolved.Placement = SignaturePlacementAfterChecksum
+	}
+	if resolved.Placement != SignaturePlacementAfterChecksum && resolved.Placement != SignaturePlacementBeforeChecksum {
+		return SignatureOptions{}, fmt.Errorf("%w: %q", ErrInvalidIDSignaturePlacement, resolved.Placement)
+	}
+	checksumEnabled := options.Checksum != nil && options.Checksum.Enabled
+	if resolved.Placement == SignaturePlacementBeforeChecksum && !checksumEnabled {
+		return SignatureOptions{}, fmt.Errorf("%w: before_checksum requires the checksum feature", ErrInvalidIDSignaturePlacement)
+	}
+	return resolved, nil
 }
 
 // applyEnhancedOptions expands the fixed Enhanced profile into its canonical
@@ -168,14 +215,16 @@ func applyEnhancedOptions(options Options) (Options, error) {
 // featureConfig holds validated optional-feature state attached to a
 // Generator. It is immutable after construction.
 type featureConfig struct {
-	checksumEnabled bool
-	checksumVersion int
-	checksum        *checksumContext
-	readability     *readabilityPlan
-	cryptographic   bool
-	checksumWidth   int
-	minDataWidth    int
-	maxDataWidth    int
+	checksumEnabled  bool
+	checksumVersion  int
+	checksum         *checksumContext
+	readability      *readabilityPlan
+	cryptographic    bool
+	checksumWidth    int
+	minDataWidth     int
+	maxDataWidth     int
+	signatureEnabled bool
+	signatureOptions SignatureOptions
 }
 
 // validateFeatureAlphabetChars validates an alphabet for feature-enabled
@@ -258,11 +307,21 @@ func buildFeatureConfig(options Options) (*featureConfig, int, int, *big.Int, er
 	checksumEnabled := options.Checksum != nil && options.Checksum.Enabled
 	readabilityEnabled := options.Readability != nil && options.Readability.Enabled
 	cryptographicEnabled := options.Cryptographic
-	if !checksumEnabled && !readabilityEnabled && !cryptographicEnabled {
+	signatureOptions, err := resolveSignatureOptions(options)
+	if err != nil {
+		return nil, 0, 0, nil, err
+	}
+	signatureEnabled := signatureOptions.Enabled
+	if !checksumEnabled && !readabilityEnabled && !cryptographicEnabled && !signatureEnabled {
 		return nil, 0, 0, nil, errors.New("handyid: internal feature config requires an enabled feature")
 	}
 
-	config := &featureConfig{checksumEnabled: checksumEnabled, cryptographic: cryptographicEnabled}
+	config := &featureConfig{
+		checksumEnabled:  checksumEnabled,
+		cryptographic:    cryptographicEnabled,
+		signatureEnabled: signatureEnabled,
+		signatureOptions: signatureOptions,
+	}
 	var minData, maxData int
 	if checksumEnabled {
 		if minLength < 2 {
@@ -404,6 +463,12 @@ func newFeatureGenerator(seed string, options Options, cryptoMasterSeed, cryptoC
 		format.ForbiddenPatternsCount = len(config.readability.options.ForbiddenPatterns)
 		format.CheckChecksumBoundary = config.readability.checkBoundary
 	}
+	if config.signatureEnabled {
+		format.SignatureEnabled = true
+		format.SignatureAlgorithm = IDSignatureAlgorithm
+		format.SignatureLength = config.signatureOptions.Length
+		format.SignaturePlacement = config.signatureOptions.Placement
+	}
 	generator := &Generator{
 		seed:         seed,
 		baseAlphabet: baseAlphabet,
@@ -535,6 +600,7 @@ type featureSettingsJSON struct {
 	Cryptographic bool                `json:"cryptographic,omitempty"`
 	Checksum      *ChecksumOptions    `json:"checksum,omitempty"`
 	Readability   *ReadabilityOptions `json:"readability,omitempty"`
+	Signature     *SignatureOptions   `json:"signature,omitempty"`
 }
 
 // ParseFeatureSettingsJSON parses an optional-feature settings JSON document
@@ -554,10 +620,14 @@ func parseFeatureSettingsJSON(settingsJSON string) (Options, error) {
 	if err := json.Unmarshal([]byte(settingsJSON), &settings); err != nil {
 		return Options{}, fmt.Errorf("%w: %s", ErrInvalidReadability, err.Error())
 	}
-	options := Options{Enhanced: settings.Enhanced, Cryptographic: settings.Cryptographic, Checksum: settings.Checksum, Readability: settings.Readability}
+	options := Options{Enhanced: settings.Enhanced, Cryptographic: settings.Cryptographic, Checksum: settings.Checksum, Readability: settings.Readability, Signature: settings.Signature}
 	if options.Readability != nil {
 		cloned := options.Readability.clone()
 		options.Readability = &cloned
+	}
+	if options.Signature != nil {
+		cloned := *options.Signature
+		options.Signature = &cloned
 	}
 	return options, nil
 }

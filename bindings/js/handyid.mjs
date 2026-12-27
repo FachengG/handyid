@@ -38,17 +38,29 @@ function asURL(value, fallback) {
   return new URL(String(value), import.meta.url);
 }
 
-async function readWasmBytes(url) {
-  if (isNode()) {
-    const { readFile } = await import("node:fs/promises");
-    const { fileURLToPath } = await import("node:url");
-    return readFile(fileURLToPath(url));
+function toWasmBytes(value) {
+  if (value instanceof ArrayBuffer) {
+    return new Uint8Array(value);
   }
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new HandyIDError("runtime_error", `failed to fetch ${url}: HTTP ${response.status}`);
+  if (ArrayBuffer.isView(value)) {
+    return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
   }
-  return new Uint8Array(await response.arrayBuffer());
+  throw new TypeError("wasmBytes must be an ArrayBuffer or an ArrayBuffer view");
+}
+
+async function readWasmBytes(url, wasmBytes) {
+  if (wasmBytes != null) {
+    return toWasmBytes(wasmBytes);
+  }
+  if (!isNode()) {
+    throw new HandyIDError(
+      "runtime_error",
+      "browser usage requires options.wasmBytes: load the bundled handyid-js.wasm with your app and pass its bytes",
+    );
+  }
+  const { readFile } = await import("node:fs/promises");
+  const { fileURLToPath } = await import("node:url");
+  return readFile(fileURLToPath(url));
 }
 
 async function defaultWasmURLs() {
@@ -218,7 +230,7 @@ export async function loadHandyID(options = {}) {
     await ensureGoRuntime(wasmExecURL);
 
     const go = new globalThis.Go();
-    const bytes = await readWasmBytes(wasmURL);
+    const bytes = await readWasmBytes(wasmURL, options.wasmBytes);
     const { instance } = await WebAssembly.instantiate(bytes, go.importObject);
     void go.run(instance);
     for (let i = 0; i < 1000 && typeof globalThis.__handyid === "undefined"; i++) {

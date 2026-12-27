@@ -3,7 +3,7 @@
 # Requires dist/wasm/handyid-js.wasm and dist/wasm/wasm_exec.js (run build-dist.sh first).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-1.0.6}"
+VERSION="${VERSION:-1.0.8}"
 VERSION="${VERSION#v}"
 STAGE="dist/npm/package"
 rm -rf "$STAGE"

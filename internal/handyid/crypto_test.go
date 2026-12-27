@@ -90,11 +90,17 @@ func TestFF1NISTVectors(t *testing.T) {
 				t.Fatal(err)
 			}
 			plaintext := ff1Digits(t, vector.plaintext, radix)
-			got := cipher.encrypt(plaintext)
+			got, err := cipher.encrypt(plaintext)
+			if err != nil {
+				t.Fatalf("encrypt: %v", err)
+			}
 			if ff1Text(got) != vector.ciphertext {
 				t.Fatalf("encrypt = %s, want %s", ff1Text(got), vector.ciphertext)
 			}
-			decrypted := cipher.decrypt(got)
+			decrypted, err := cipher.decrypt(got)
+			if err != nil {
+				t.Fatalf("decrypt: %v", err)
+			}
 			if !bytes.Equal(intSliceBytes(decrypted), intSliceBytes(plaintext)) {
 				t.Fatalf("decrypt = %s, want %s", ff1Text(decrypted), vector.plaintext)
 			}
@@ -113,13 +119,19 @@ func TestFF1BinaryRoundTrip(t *testing.T) {
 		for i := range original {
 			original[i] = (i * 7) % 2
 		}
-		encrypted := cipher.encrypt(original)
+		encrypted, err := cipher.encrypt(original)
+		if err != nil {
+			t.Fatalf("length %d encrypt: %v", length, err)
+		}
 		for _, digit := range encrypted {
 			if digit != 0 && digit != 1 {
 				t.Fatalf("length %d: encrypted digit %d out of binary range", length, digit)
 			}
 		}
-		decrypted := cipher.decrypt(encrypted)
+		decrypted, err := cipher.decrypt(encrypted)
+		if err != nil {
+			t.Fatalf("length %d decrypt: %v", length, err)
+		}
 		if !bytes.Equal(intSliceBytes(decrypted), intSliceBytes(original)) {
 			t.Fatalf("length %d binary round trip mismatch", length)
 		}
@@ -199,20 +211,72 @@ func TestCryptoRankUnrankExhaustiveSmall(t *testing.T) {
 	}
 }
 
-func TestCryptoCycleWalkSmallDomains(t *testing.T) {
-	cipher, err := newFF1Cipher(bytes.Repeat([]byte{0x5a}, CryptographicKeyBytes), 2, []byte(CryptographicTweak))
-	if err != nil {
-		t.Fatal(err)
+// testAffinePermutation is a tiny invertible permutation on n-bit strings
+// used only to exhaustively exercise cycle walking on small domains; the real
+// internal/ff1 cipher enforces a strict radix^n >= 1,000,000 domain floor.
+type testAffinePermutation struct {
+	a, b, inv, mask, modulus *big.Int
+}
+
+func newTestAffinePermutation(bits uint) *testAffinePermutation {
+	modulus := new(big.Int).Lsh(big.NewInt(1), bits)
+	mask := new(big.Int).Sub(new(big.Int).Set(modulus), big.NewInt(1))
+	a := big.NewInt(65537) // odd, invertible modulo powers of two
+	b := big.NewInt(12345)
+	inv := new(big.Int).ModInverse(a, modulus)
+	return &testAffinePermutation{a: a, b: b, inv: inv, mask: mask, modulus: modulus}
+}
+
+func testBitsToInt(values []int) *big.Int {
+	value := new(big.Int)
+	for _, bit := range values {
+		value.Lsh(value, 1)
+		if bit != 0 {
+			value.SetBit(value, 0, 1)
+		}
 	}
+	return value
+}
+
+func testIntToBits(value *big.Int, width int) []int {
+	out := make([]int, width)
+	for i := 0; i < width; i++ {
+		out[width-1-i] = int(value.Bit(i))
+	}
+	return out
+}
+
+func (p *testAffinePermutation) encrypt(values []int) ([]int, error) {
+	x := testBitsToInt(values)
+	x.Mul(x, p.a)
+	x.Add(x, p.b)
+	x.And(x, p.mask)
+	return testIntToBits(x, len(values)), nil
+}
+
+func (p *testAffinePermutation) decrypt(values []int) ([]int, error) {
+	x := testBitsToInt(values)
+	x.Sub(x, p.b)
+	x.Mod(x, p.modulus)
+	x.Mul(x, p.inv)
+	x.And(x, p.mask)
+	return testIntToBits(x, len(values)), nil
+}
+
+func TestCryptoCycleWalkSmallDomains(t *testing.T) {
 	for _, size := range []int{3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 100, 127, 128, 129, 255, 256, 257, 1000} {
+		bits := new(big.Int).Sub(big.NewInt(int64(size)), big.NewInt(1)).BitLen()
 		generator := &Generator{
-			crypto:       cipher,
-			cryptoBits:   new(big.Int).Sub(big.NewInt(int64(size)), big.NewInt(1)).BitLen(),
+			crypto:       newTestAffinePermutation(uint(bits)),
+			cryptoBits:   bits,
 			featureTotal: big.NewInt(int64(size)),
 		}
 		seen := make(map[int64]struct{}, size)
 		for rank := 0; rank < size; rank++ {
-			forward := generator.cycleWalk(big.NewInt(int64(rank)), false)
+			forward, err := generator.cycleWalk(big.NewInt(int64(rank)), false)
+			if err != nil {
+				t.Fatalf("N=%d rank=%d forward: %v", size, rank, err)
+			}
 			if !forward.IsInt64() || forward.Sign() < 0 || forward.Int64() >= int64(size) {
 				t.Fatalf("N=%d rank=%d forward=%s out of range", size, rank, forward.String())
 			}
@@ -220,13 +284,49 @@ func TestCryptoCycleWalkSmallDomains(t *testing.T) {
 				t.Fatalf("N=%d duplicate forward rank %s", size, forward.String())
 			}
 			seen[forward.Int64()] = struct{}{}
-			back := generator.cycleWalk(forward, true)
+			back, err := generator.cycleWalk(forward, true)
+			if err != nil {
+				t.Fatalf("N=%d forward rank %s inverse: %v", size, forward.String(), err)
+			}
 			if !back.IsInt64() || back.Int64() != int64(rank) {
 				t.Fatalf("N=%d rank=%d cycle walk inverse = %s", size, rank, back.String())
 			}
 		}
 		if len(seen) != size {
 			t.Fatalf("N=%d unique outputs = %d", size, len(seen))
+		}
+	}
+}
+
+func TestCryptoCycleWalkFF1StrictDomainSample(t *testing.T) {
+	cipher, err := newFF1Cipher(bytes.Repeat([]byte{0x5a}, CryptographicKeyBytes), 2, []byte(CryptographicTweak))
+	if err != nil {
+		t.Fatal(err)
+	}
+	size := int64(CryptographicMinDomain)
+	bits := new(big.Int).Sub(big.NewInt(size), big.NewInt(1)).BitLen()
+	if bits < 20 {
+		t.Fatalf("unexpected bits %d", bits)
+	}
+	generator := &Generator{
+		crypto:       cipher,
+		cryptoBits:   bits,
+		featureTotal: big.NewInt(size),
+	}
+	for _, rank := range []int64{0, 1, 2, 42, 12345, size / 2, size - 2, size - 1} {
+		forward, err := generator.cycleWalk(big.NewInt(rank), false)
+		if err != nil {
+			t.Fatalf("rank %d forward: %v", rank, err)
+		}
+		if forward.Sign() < 0 || forward.Cmp(big.NewInt(size)) >= 0 {
+			t.Fatalf("rank %d forward %s out of range", rank, forward.String())
+		}
+		back, err := generator.cycleWalk(forward, true)
+		if err != nil {
+			t.Fatalf("rank %d inverse: %v", rank, err)
+		}
+		if back.Int64() != rank {
+			t.Fatalf("rank %d cycle walk inverse = %s", rank, back.String())
 		}
 	}
 }

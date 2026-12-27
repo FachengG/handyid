@@ -104,6 +104,16 @@ type StructuredSeedCryptographicConfig struct {
 	Suite   string `json:"suite"`
 }
 
+// StructuredSeedSignatureConfig is the canonical short producer signature
+// layout stored in a Structured Seed. The signing key is never stored here.
+// The field is omitted entirely when the signature feature is disabled so old
+// canonical configurations and digests remain byte-for-byte unchanged.
+type StructuredSeedSignatureConfig struct {
+	Enabled   bool   `json:"enabled"`
+	Length    int    `json:"length"`
+	Placement string `json:"placement"`
+}
+
 // StructuredSeedFeatures is the complete feature configuration stored in a
 // Structured Seed. All features default to disabled.
 type StructuredSeedFeatures struct {
@@ -111,6 +121,7 @@ type StructuredSeedFeatures struct {
 	Readability         StructuredSeedReadabilityConfig    `json:"readability"`
 	CandidateCorrection StructuredSeedFeatureToggle        `json:"candidate_correction"`
 	Cryptographic       *StructuredSeedCryptographicConfig `json:"cryptographic,omitempty"`
+	Signature           *StructuredSeedSignatureConfig     `json:"signature,omitempty"`
 }
 
 // User-facing profile names stored in Structured Seed configuration.
@@ -169,7 +180,7 @@ func looksLikeStructuredSeed(value string) bool {
 func isZeroOptions(options Options) bool {
 	return options.Alphabet == "" && options.MinLength == 0 && options.MaxLength == 0 &&
 		options.Checksum == nil && options.Readability == nil && options.CandidateCorrection == nil &&
-		!options.Enhanced && !options.Cryptographic
+		options.Signature == nil && !options.Enhanced && !options.Cryptographic
 }
 
 func structuredSeedOptionsMatch(structured *StructuredSeed, options Options) (bool, error) {
@@ -285,6 +296,13 @@ func CanonicalStructuredConfig(options Options) (StructuredSeedConfig, error) {
 				MaxTotalOccurrencesPerCharacter: plan.maxOccurrences,
 				ForbiddenPatterns:               append([]string{}, patterns...),
 				CheckChecksumBoundary:           plan.checkBoundary,
+			}
+		}
+		if featureCfg.signatureEnabled {
+			config.Features.Signature = &StructuredSeedSignatureConfig{
+				Enabled:   true,
+				Length:    featureCfg.signatureOptions.Length,
+				Placement: featureCfg.signatureOptions.Placement,
 			}
 		}
 	} else {
@@ -404,6 +422,24 @@ func (c StructuredSeedConfig) options() (Options, error) {
 		}
 		options.Cryptographic = true
 	}
+	if c.Features.Signature != nil {
+		sig := c.Features.Signature
+		if !sig.Enabled {
+			return Options{}, fmt.Errorf("%w: disabled signature feature must be omitted", ErrInvalidStructuredSeed)
+		}
+		if sig.Length < 1 || sig.Length > MaxIDSignatureLength {
+			return Options{}, fmt.Errorf("%w: length must be in 1..%d (got %d)",
+				ErrInvalidIDSignatureLength, MaxIDSignatureLength, sig.Length)
+		}
+		if sig.Placement != SignaturePlacementAfterChecksum && sig.Placement != SignaturePlacementBeforeChecksum {
+			return Options{}, fmt.Errorf("%w: %q", ErrInvalidIDSignaturePlacement, sig.Placement)
+		}
+		options.Signature = &SignatureOptions{
+			Enabled:   true,
+			Length:    sig.Length,
+			Placement: sig.Placement,
+		}
+	}
 	switch c.Profile {
 	case ProfileEnhanced:
 		if !c.Features.Checksum.Enabled || c.Features.Checksum.Version != ChecksumVersion1 {
@@ -415,7 +451,8 @@ func (c StructuredSeedConfig) options() (Options, error) {
 		}
 		options.Enhanced = true
 	case ProfileBasic:
-		if c.Features.Checksum.Enabled || readability.Enabled || c.Features.CandidateCorrection.Enabled || options.Cryptographic {
+		if c.Features.Checksum.Enabled || readability.Enabled || c.Features.CandidateCorrection.Enabled ||
+			c.Features.Signature != nil || options.Cryptographic {
 			return Options{}, fmt.Errorf("%w: basic profile must have all optional features disabled",
 				ErrInvalidStructuredSeed)
 		}

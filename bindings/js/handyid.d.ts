@@ -178,6 +178,7 @@ export interface SignatureVerificationResult {
 export interface LoadOptions {
   wasmURL?: string | URL;
   wasmExecURL?: string | URL;
+  wasmBytes?: ArrayBuffer | ArrayBufferView;
 }
 
 export interface HandyID {

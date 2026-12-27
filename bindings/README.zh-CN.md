@@ -665,7 +665,8 @@ try {
 API：
 
 - `loadHandyID(options?)` —— 加载模块；返回按 ES 模块实例缓存的冻结对象。
-  `options.wasmURL` 和 `options.wasmExecURL` 可覆盖默认的 `dist/wasm/` 位置。
+  Node.js 默认查找 `dist/wasm/`（或捆绑文件），支持 `options.wasmURL`/`options.wasmExecURL`
+  覆盖；浏览器必须传入 `options.wasmBytes`（`handyid-js.wasm` 的 `ArrayBuffer` 或视图）。
 - `constants` —— `{ formatVersion: 1, minLength: 4, maxLength: 12, totalSlots: 4311578947360000n, baseAlphabet: "3457DFHJPRTaefhjnrty" }`。
 - `encode(seed, slot, alphabet?)`、`decode(seed, code, alphabet?)`、
   `alphabet(seed, alphabet?)`、`normalize(input)`。
@@ -680,11 +681,14 @@ API：
 
 - **Node.js：** 封装动态导入 `wasm_exec.js`，并使用 `node:fs/promises` 读取 wasm
   文件；没有 npm 依赖。
-- **浏览器：** 可以用 `<script>` 标签预加载 `dist/wasm/wasm_exec.js`，也可以让封装
-  自行导入它；从你的源站提供 `handyid-js.wasm`（和 `wasm_exec.js`），并调用
-  `await loadHandyID({ wasmURL: "/path/handyid-js.wasm", wasmExecURL: "/path/wasm_exec.js" })`。
-  每个 ES 模块实例只缓存一个已初始化实例。
+- **浏览器：** 封装不会发起网络请求。用你应用的资源管线（或自己请求）加载
+  `handyid-js.wasm`，并传入字节：`await loadHandyID({ wasmBytes })`。可以用
+  `<script>` 标签预加载 `wasm_exec.js`，也可以让封装从包内导入，或传入
+  `wasmExecURL`。每个 ES 模块实例只缓存一个已初始化实例。
 - **TypeScript：** `bindings/js/handyid.d.ts` 提供类型声明（已包含在 npm 包布局中）。
+- **最小权限：** JS 封装不发起网络请求，Python 加载器避免 `platform`/shell 风格探测，
+  C# 加载器避免反射/动态原生库解析，从而减小漏洞面并避免依赖扫描器的能力告警。
+  详见 `SECURITY.md`。
 
 运行一致性测试：
 
@@ -729,7 +733,8 @@ const ok: boolean = handyid.valid("42", "Hae3");         // true
 仓库中的 `bindings/js/package.json` 描述源码包的元数据；`scripts/package-js.sh` 会
 暂存发布用的 npm tarball，并将 `handyid-js.wasm` 和 `wasm_exec.js` 与 `handyid.mjs`
 捆绑在一起（封装优先解析捆绑文件，在仓库内则回退到 `../../dist/wasm/`）。你也可以
-单独提供 WASM 文件，并将 `wasmURL`/`wasmExecURL` 传给 `loadHandyID`。类型检查：
+在浏览器中需显式传入 wasm 字节 `wasmBytes`（可选 `wasmExecURL`）；Node.js 也可用
+`wasmURL`/`wasmExecURL` 覆盖。类型检查：
 
 ```bash
 npx -y -p typescript@latest tsc -p bindings/js/tsconfig.json
@@ -817,9 +822,10 @@ HANDYID_LIBRARY="$PWD/dist/c/darwin-arm64/libhandyid.dylib" \
 
 [`bindings/csharp/src/HandyID.cs`](csharp/src/HandyID.cs) 通过 P/Invoke 调用 C 共享库，
 支持 **.NET 6+**（`HandyId.csproj` 目标框架为 `net6.0`；测试项目在 .NET 8 上运行）。
-静态类 `HandyId.Generator` 上的所有方法都是无状态且线程安全的。原生库从
-`HANDYID_LIBRARY` 环境变量，或相对于当前目录或应用程序基目录父级链的
-`dist/c/<os>-<arch>/libhandyid.{dylib,so}` / `handyid.dll` 查找。
+静态类 `HandyId.Generator` 上的所有方法都是无状态且线程安全的。P/Invoke 使用标准
+平台库查找：将 `libhandyid.{dylib,so}` / `handyid.dll` 放在应用同目录或系统库加载路径
+（macOS 的 `DYLD_LIBRARY_PATH`、Linux 的 `LD_LIBRARY_PATH`、Windows 的 `PATH`）。
+开发构建可从 `dist/c/<os>-<arch>/` 复制。
 
 ```csharp
 using HandyId;
@@ -880,8 +886,9 @@ C# 绑定直接从源码构建（`dist/` 中不包含预编译的 .NET 包）；
 安装 .NET 8 SDK 后可运行其一致性测试（库本身面向 .NET 6+）：
 
 ```bash
-HANDYID_LIBRARY="$PWD/dist/c/darwin-arm64/libhandyid.dylib" \
-  dotnet run --project bindings/csharp/tests/HandyId.Tests.csproj -c Release
+dotnet build bindings/csharp/tests/HandyId.Tests.csproj -c Release -o /tmp/handyid-csharp
+cp dist/c/darwin-arm64/libhandyid.dylib /tmp/handyid-csharp/
+dotnet /tmp/handyid-csharp/HandyId.Tests.dll
 ```
 
 该测试验证黄金测试向量、种子 `42` 示例、`TotalSlotsForAlphabet`、自定义字母表往返、

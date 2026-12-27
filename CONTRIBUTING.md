@@ -75,6 +75,7 @@ make fuzz             # short fuzz pass; FUZZTIME=30s make fuzz for longer
 make bench            # benchmarks
 make dist             # build all precompiled artifacts into dist/
 make test-bindings    # run all available binding parity tests against dist/
+make test-artifacts   # build/install npm + Python + Java artifacts and smoke test them outside the repo
 make clean            # remove dist/
 ```
 
@@ -86,6 +87,9 @@ go test ./...
 go test -race -cover ./...
 go test -run '^$' -fuzz=FuzzEncodeDecodeRoundTrip -fuzztime=10s ./tests
 go test -run '^$' -fuzz=FuzzDecodeSlot -fuzztime=10s ./tests
+go test -run '^$' -fuzz=FuzzStructuredSeedParse -fuzztime=10s ./tests
+go test -run '^$' -fuzz=FuzzFeatureSettingsJSON -fuzztime=10s ./tests
+go test -run '^$' -fuzz=FuzzSignedIDVerify -fuzztime=10s ./tests
 go test -run '^$' -bench=. -benchmem ./tests
 ./scripts/build-dist.sh
 ./scripts/test-bindings.sh
@@ -236,8 +240,9 @@ GitHub private vulnerability reporting.
 
 ## Optional feature/binding testing notes
 
-- Regular CI runs Go (vet, race tests, short fuzz), build-dist, and cross-language bindings for locally available/standard toolchains (Python, Node/JS/WASI/TypeScript, C, C++, Java).
-- C# (.NET 8+) tests require the .NET 8 SDK; the release workflow installs `dotnet` and runs the binding tests through `scripts/test-bindings.sh`.
+- Regular CI runs Go (vet, race tests, short fuzz), build-dist, cross-language bindings for locally available/standard toolchains (Python, Node/JS/WASI/TypeScript, C, C++, Java, C# via `dotnet` setup), and packaged artifact smoke tests.
+- C# (.NET 8+) tests require the .NET 8 SDK; both CI and the release workflow install `dotnet` and run the binding tests through `scripts/test-bindings.sh`.
+- `scripts/test-artifacts.sh` builds the npm package and Python wheel, extracts them into a clean temp directory outside the repository, and runs golden-vector/smoke checks; it also smoke-tests `dist/java/handyid.jar` when JDK 22+ is available.
 
 ## License
 

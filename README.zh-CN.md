@@ -191,11 +191,12 @@ const slot = handyid.seedDecode(structured, code); // 1 (BigInt)
 - **Enhanced 模式（`enhanced=true`）**：固定配置，包含 1 位校验字符、整个最终 ID（含校验位边界）禁止相邻相同字符，默认总长度 4–16。总长度包含校验位，容量随之重新计算。
 - **自定义可选功能（默认全部关闭）**：
   - **Checksum**（`{"checksum":{"enabled":true,"version":1}}`）检测意外的单字符替换和相邻交换；它不是加密、Seed 验证或认证机制。
-  - **Readability 优化**：限制连续相同字符、单字符出现次数与禁用模式，使用可逆受限 rank/unrank 编码并精确计算容量。
+  - **Readability 优化**：在完整生成 ID（含校验字符）上限制连续相同字符、单字符出现次数与禁用模式，使用可逆受限 rank/unrank 编码并精确计算容量，恢复不依赖数据库或重试。
   - **候选纠错**：必须显式调用，返回所有合法候选，不修改输入，也不会在存在歧义时自动选择。
   - **本地 Seed Profile**：通过显式 `key-id` 选择历史 Seed，不依赖服务器或云端密钥服务。
   - **Structured Seed**：包含 128-bit Master Seed、HKDF-SHA-256 派生的编码 Seed、规范化配置以及 SHA-256 完整性摘要。
   - **可选 Ed25519 签名**（独立于 Enhanced，默认关闭）：使用独立可信公钥验证 Structured Seed 来源，不改变 ID、ID 长度或容量。
+  - **可选短生产者签名（ID tag）**：可配置 tag 长度（默认 4 位）和布局（`unid+sign`、`unid+checksum+sign`、`unid+sign+checksum`）；checksum 和 signature 都只由 unid 部分计算，布局写入 Structured Seed 的 `features.signature`（关闭时省略以保持旧配置字节兼容）以便恢复。tag 选择使用精确 DP rank/unrank 在合法后缀位置上映射（覆盖整个最终 ID 及所有边界/checksum/tag 规则），不是暴力枚举；无合法后缀时返回 `id_signature_exhausted`。默认 4 位（base 20 下最多约 17.3 bit）只作为在线验证时的轻量级来源检查；若要安全离线验证，tag 熵需至少 128 bit（`length >= ceil(128 / log2(base))`，默认 base 20 需要 30 位）；防范攻击是另一个话题（严格密钥管理、限流/封禁等）。Go API 与 CLI：`SignSlot` / `VerifySignedID` / `-producer-key`。
   - **可选 Cryptographic 模式**（`cryptographic=true`）：在完整合法 ID 排名域上使用 NIST SP 800-38G FF1（AES-256，10 轮）+ Cycle Walking 的密钥化置换；要求高熵 Structured Seed，独立于 checksum/readability/Enhanced/签名组合，不改变未开启该模式时的输出或容量。
 
 完整配置、格式、CLI 与各语言绑定操作见 [可选功能、配置与操作说明](docs/FEATURES.zh-CN.md)。
