@@ -543,7 +543,7 @@ func TestSignedEncodeAndDecodeExhaustedCodeErrors(t *testing.T) {
 		t.Fatalf("DecodeSignedSlotBig = %v, %v; want %v", decodedBig, err, aboveInt64)
 	}
 	_, err = generator.DecodeSignedSlot(code, key)
-	codeErr = assertCodeError(t, err, CodeErrorKindExhausted)
+	assertCodeError(t, err, CodeErrorKindExhausted)
 	if !errors.Is(err, ErrExhausted) || !errors.Is(err, ErrInvalidCode) {
 		t.Fatalf("DecodeSignedSlot overflow sentinels: %v", err)
 	}

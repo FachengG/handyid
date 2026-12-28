@@ -422,7 +422,7 @@ func TestCapacityAtWidth(t *testing.T) {
 			t.Fatalf("%s: Generator.CapacityAtWidth(%d) = %s, %v; want %s", tc.name, tc.width, bigString(genGot), err, tc.want)
 		}
 	}
-	for _, options := range []Options{{}, EnhancedOptions(), Options{Checksum: &ChecksumOptions{Enabled: true}}} {
+	for _, options := range []Options{{}, EnhancedOptions(), {Checksum: &ChecksumOptions{Enabled: true}}} {
 		if _, err := CapacityAtWidth(options, 3); !errors.Is(err, ErrInvalidLength) {
 			t.Fatalf("CapacityAtWidth(%+v, 3) error = %v, want ErrInvalidLength", options, err)
 		}

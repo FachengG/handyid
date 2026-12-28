@@ -257,7 +257,7 @@ func TestGeneratePlainSeed(t *testing.T) {
 	isLowerHex := func(value string) bool {
 		for i := 0; i < len(value); i++ {
 			ch := value[i]
-			if !((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f')) {
+			if (ch < '0' || ch > '9') && (ch < 'a' || ch > 'f') {
 				return false
 			}
 		}
