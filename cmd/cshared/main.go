@@ -118,6 +118,15 @@ func goString(ptr *C.char) (string, bool) {
 }
 
 func statusFor(err error) C.int {
+	// CodeError synthetically matches ErrInvalidCode in addition to its
+	// specific kind sentinel; classify the underlying legacy cause so feature
+	// statuses (checksum, readability, length, character) stay unchanged.
+	var codeErr *handyid.CodeError
+	if errors.As(err, &codeErr) && codeErr != nil {
+		if cause := codeErr.Unwrap(); cause != nil {
+			err = cause
+		}
+	}
 	switch {
 	case err == nil:
 		return statusOK
@@ -379,8 +388,9 @@ func handyid_total_slots_for_alphabet(alphabet *C.char, totalOut *C.longlong) C.
 	return totalSlotsForOptions(alphabet, 0, 0, totalOut)
 }
 
-// handyid_validate_seed returns 1 when seed contains a non-whitespace
-// character and 0 otherwise.
+// handyid_validate_seed returns 1 for a valid seed: a non-blank plain seed
+// (used verbatim) or a valid Structured Seed. Malformed Structured Seed
+// shapes return 0.
 //
 //export handyid_validate_seed
 func handyid_validate_seed(seed *C.char) C.int {

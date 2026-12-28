@@ -32,7 +32,7 @@ C# 绑定是围绕 **Go 编译原生核心**（`libhandyid.so` / `libhandyid.dyl
 - **跨平台偏差。** 在 .NET 和后端服务中分别实现 ID 逻辑容易产生分歧，生成的编码在其
   他地方无法通过校验。
 
-### 需求场景场景
+### 需求场景
 
 - 简短（默认 4 个字符）、无歧义、区分大小写的编码。
 - 无需数据库的确定性、无冲突、可逆的编码 ↔ 槽位映射。
@@ -43,19 +43,21 @@ C# 绑定是围绕 **Go 编译原生核心**（`libhandyid.so` / `libhandyid.dyl
   不访问 shell；原生库使用标准 .NET 查找路径。这可减小漏洞面，并避免包安全扫描器报告
   动态代码执行能力。
 
-### 实践建议建议
+### 实践建议
 
 - **开局/贴标：** 使用组件种子对槽位编码，打印编码，并保存槽位 + 种子 + 字母表 +
   长度范围。
 - **手工录入：** 调用 `Validate` 并设置 `trim: true`；捕获 `HandyIdException` 并向
   操作员展示其消息（包括允许的字母表）。
-- **稳定的组件种子：** 设备、订单、地块和巡检使用各自独立的种子；错误种子的编码不会
-  报错，而是解码为另一个槽位。
+- **稳定的组件种子：** 设备、订单、地块和巡检使用各自独立的种子。Seed 映射是命名空间
+  绑定，不是经过认证的绑定：另一个 Seed 的编码会解码为另一个槽位。若需拒绝跨 Seed
+  编码，请通过 Go API 或 CLI 使用可选短生产者签名，并按 Seed/组件使用独立密钥（此 C#
+  封装不提供生产者签名 API；参见[根 README](https://github.com/FachengG/handyid/blob/main/README.zh-CN.md#错误-seed-的编码与如何拒绝)）。
 - **跨语言一致性：** 相同的种子和格式可在 Go、Python、JavaScript/TypeScript、Java、
   C++、C、CLI 和 WASI 中工作，并由共享的黄金测试向量验证。
 
 ```csharp
-// 创建：种子 "42"、槽位 1 -> "y4PR"（打印到标签上）。
+// 创建：种子 "42"、槽位 1 -> "y4PR" (string)（打印到标签上）。
 string code = Generator.Encode("42", 1);
 
 // 之后手工录入：去除空白、校验，出错时显示允许的字符。
@@ -99,14 +101,14 @@ handyid-csharp-<version>/
 ```csharp
 using HandyId;
 
-string code = Generator.Encode("42", 1);          // "y4PR"
-long slot = Generator.Decode("42", code);         // 1
-string shuffled = Generator.Alphabet("42");       // n7RehD3arPTFt54fyHjJ
-ValidationResult checked = Generator.Validate("42", "  y4PR\n", trim: true); // ("y4PR", 1)
-bool ok = Generator.Valid("42", "Hae3");          // true
-string normalized = Generator.Normalize(" 57DF\n"); // "57DF"
-Console.WriteLine($"{code} {slot} {checked.Code} {checked.Slot} {ok} {normalized}");
-Console.WriteLine(Generator.TotalSlots);          // 4311578947360000
+string code = Generator.Encode("42", 1);          // "y4PR" (string)
+long slot = Generator.Decode("42", code);         // 1 (long)
+string shuffled = Generator.Alphabet("42");       // "n7RehD3arPTFt54fyHjJ" (string)
+ValidationResult checked = Generator.Validate("42", "  y4PR\n", trim: true); // ("y4PR", 1) (ValidationResult)
+bool ok = Generator.Valid("42", "Hae3");          // true (bool)
+string normalized = Generator.Normalize(" 57DF\n"); // "57DF" (string)
+Console.WriteLine($"{code} {slot} {checked.Code} {checked.Slot} {ok} {normalized}"); // "y4PR 1 y4PR 1 True 57DF" (string)
+Console.WriteLine(Generator.TotalSlots);          // 4311578947360000 (long)
 ```
 
 ## 特性
@@ -124,21 +126,37 @@ Console.WriteLine(Generator.TotalSlots);          // 4311578947360000
 
 Enhanced 模式：`Generator.EncodeWithFeatures(seed, slot, settingsJson: Generator.EnhancedSettings)`。
 
-Cryptographic 模式：`Generator.StructureSeed(masterHex, settingsJson: Generator.CryptographicSettings)`，再用 `Generator.SeedEncode(structuredSeed, slot)` / `SeedDecode`；要求高熵 Structured Seed。示例：`Generator.SeedEncode(Generator.StructureSeed("000102030405060708090a0b0c0d0e0f", settingsJson: Generator.CryptographicSettings), 1)` 返回 `"PTPHtneHR3j3"`。 使用高熵 Structured Seed 且域足够大时，Cryptographic 模式 ID 可在应用自行实现授权、过期/撤销与密钥轮换的前提下用作令牌类不透明标识符。
+Cryptographic 模式：`Generator.StructureSeed(master, settingsJson: Generator.CryptographicSettings)`，再用 `Generator.SeedEncode(structuredSeed, slot)` / `SeedDecode`；要求高熵 Structured Seed。示例：`string master = "000102030405060708090a0b0c0d0e0f";` 与 `string structured = Generator.StructureSeed(master, settingsJson: Generator.CryptographicSettings);`，然后 `Generator.SeedEncode(structured, 1)` 返回 `"PTPHtneHR3j3"` (string)。 使用高熵 Structured Seed 且域足够大时，Cryptographic 模式 ID 可在应用自行实现授权、过期/撤销与密钥轮换的前提下用作令牌类不透明标识符。
 
 ### 功能示例
 
 ```csharp
 using HandyId;
 
+// 基础短 ID（所有可选功能关闭）：4 个字符。
+string basic = Generator.Encode("42", 1);                    // "y4PR" (string)
+
+// 仅校验和：默认范围 4–12 意味着 3 个数据字符 + 1 个校验和字符。
+string checksum = Generator.EncodeWithFeatures("42", 1,
+    settingsJson: Generator.ChecksumSettings);               // "43Ra" (string)
+
+// 校验和与基础 4 字符数据部分对齐。
+string aligned = Generator.EncodeWithFeatures("42", 1,
+    minLength: 5, maxLength: 13, settingsJson: Generator.ChecksumSettings); // "y4PRf" (string)
+
+// Enhanced：校验和 + 禁止相邻相同字符。
+string enhanced = Generator.EncodeWithFeatures("42", 1,
+    settingsJson: Generator.EnhancedSettings);               // "r4JF" (string)
+
 string seed = "use-a-high-entropy-seed";
-string code = Generator.EncodeWithFeatures(seed, 1, settingsJson: Generator.EnhancedSettings);
+string code = Generator.EncodeWithFeatures(seed, 1, settingsJson: Generator.EnhancedSettings); // "JD4H" (string)
 if (Generator.DecodeWithFeatures(seed, code, settingsJson: Generator.EnhancedSettings) != 1
     || !Generator.ValidCodeWithFeatures(code, settingsJson: Generator.EnhancedSettings))
 {
     throw new InvalidOperationException("round-trip failed");
 }
-string structured = Generator.StructureSeed("0123456789abcdef",
+string material = "0123456789abcdef";
+string structured = Generator.StructureSeed(material,
     settingsJson: Generator.EnhancedSettings);
 var keys = Generator.Keygen();
 string signed = Generator.SeedSign(structured, keys.PrivateKey, "device-key");
@@ -155,7 +173,7 @@ if (Generator.SeedDecode(signed, Generator.SeedEncode(signed, 42)) != 42
 
 完整 API 文档（GitHub）：https://github.com/FachengG/handyid/blob/main/bindings/csharp/README.zh-CN.md
 
-`Generator` 以下可选功能默认关闭： `CapacityForOptions`、`CapacityForOptions128`（超过 int64 用两个 int64 的 `Int128` 表示）、`EncodeWithFeatures`、`DecodeWithFeatures`、`ValidateCodeWithFeatures`、`ValidCodeWithFeatures`、`ValidateChecksum`、`SuggestCorrectionsJson`、Profile、Structured Seed（`StructureSeed`、`GenerateSeed`、`MigrateLegacySeed`、`InspectSeedJson`、`SeedEncode`、`SeedDecode`、`SeedValidate`）以及可选 Ed25519（`Keygen`、`SeedSign`、`SeedVerifyJson`、`SeedRemoveSignature`）。需要 .NET 8+。详见 [可选功能文档](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.zh-CN.md)。
+`Generator` 以下可选功能默认关闭： `CapacityForOptions`、`CapacityForOptions128`（超过 int64 用两个 int64 的 `Int128` 表示）、`AlphabetWithFeatures`、`EncodeWithFeatures`、`DecodeWithFeatures`、`ValidateCodeWithFeatures`、`ValidCodeWithFeatures`、`ValidateChecksum`、`SuggestCorrectionsJson`、Profile、Structured Seed（`StructureSeed`、`GenerateSeed`、`MigrateLegacySeed`、`InspectSeedJson`、`SeedEncode`、`SeedDecode`、`SeedValidate`）以及可选 Ed25519（`Keygen`、`SeedSign`、`SeedVerifyJson`、`SeedRemoveSignature`）。需要 .NET 6+（库目标框架为 `net6.0`；测试项目使用 .NET 8 SDK）。详见 [可选功能文档](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.zh-CN.md)。
 
 
 ## API 概览
@@ -220,115 +238,127 @@ if (Generator.SeedDecode(signed, Generator.SeedEncode(signed, 42)) != 42
 using HandyId;
 
 // 默认字母表（种子 42）
-Generator.Alphabet("42");          // n7RehD3arPTFt54fyHjJ
-Generator.Encode("42", 1);         // y4PR
-Generator.Encode("42", 42);        // JaD3
-Generator.Encode("42", 160000);    // fDjP
-Generator.Encode("42", 160001);    // y4hPR
-Generator.Encode("42", 4311578947360000L); // TtaTfDy5eejP
+Generator.Alphabet("42");          // "n7RehD3arPTFt54fyHjJ" (string)
+Generator.Encode("42", 1);         // "y4PR" (string)
+Generator.Encode("42", 42);        // "JaD3" (string)
+Generator.Encode("42", 160000);    // "fDjP" (string)
+Generator.Encode("42", 160001);    // "y4hPR" (string)
+Generator.Encode("42", 4311578947360000L); // "TtaTfDy5eejP" (string)
 
 // 十六进制字母表
-Generator.Alphabet("42", "0123456789ABCDEF");                 // 46213DCBA87590EF
-Generator.Encode("42", 1, "0123456789ABCDEF");                // 6E3C
-Generator.Encode("42", 42, "0123456789ABCDEF");               // 3137
-Generator.Decode("42", "3137", "0123456789ABCDEF");           // 42
-Generator.Encode("42", 300239975153664L, "0123456789ABCDEF"); // C52F865344E6
-Generator.TotalSlotsForAlphabet("0123456789ABCDEF");          // 300239975153664
+string hexAlphabet = "0123456789ABCDEF";
+Generator.Alphabet("42", hexAlphabet);                 // "46213DCBA87590EF" (string)
+Generator.Encode("42", 1, hexAlphabet);                // "6E3C" (string)
+Generator.Encode("42", 42, hexAlphabet);               // "3137" (string)
+Generator.Decode("42", "3137", hexAlphabet);           // 42 (long)
+Generator.Encode("42", 300239975153664L, hexAlphabet); // "C52F865344E6" (string)
+Generator.TotalSlotsForAlphabet(hexAlphabet);          // 300239975153664 (long)
 
 // 二进制字母表
-Generator.Encode("42", 42, "01");   // 11111
-Generator.Encode("42", 8176, "01"); // 010001100001
-Generator.TotalSlotsForAlphabet("01"); // 8176
+string binaryAlphabet = "01";
+Generator.Encode("42", 42, binaryAlphabet);   // "11111" (string)
+Generator.Encode("42", 8176, binaryAlphabet); // "010001100001" (string)
+Generator.TotalSlotsForAlphabet(binaryAlphabet); // 8176 (long)
 
 // 自定义长度范围（默认字母表，2..4）
-Generator.Encode("42", 1, null, 2, 4);      // 4R
-Generator.Encode("42", 42, null, 2, 4);     // 54
-Generator.Encode("42", 400, null, 2, 4);    // DP
-Generator.Encode("42", 401, null, 2, 4);    // 43R
-Generator.Encode("42", 168400, null, 2, 4); // fDjP
-Generator.TotalSlotsForOptions(null, 2, 4); // 168400
+Generator.Encode("42", 1, null, 2, 4);      // "4R" (string)
+Generator.Encode("42", 42, null, 2, 4);     // "54" (string)
+Generator.Encode("42", 400, null, 2, 4);    // "DP" (string)
+Generator.Encode("42", 401, null, 2, 4);    // "43R" (string)
+Generator.Encode("42", 168400, null, 2, 4); // "fDjP" (string)
+Generator.TotalSlotsForOptions(null, 2, 4); // 168400 (long)
 Generator.Validate("42", "  4R ", trim: true, minLength: 2, maxLength: 4);
-// ValidationResult { Code = "4R", Slot = 1 }
+// ValidationResult { Code = 4R, Slot = 1 } (ValidationResult)
 
 // 自定义字母表 + 自定义长度
-Generator.Encode("42", 42, "0123456789ABCDEF", 2, 4);    // DC
-Generator.Encode("42", 257, "0123456789ABCDEF", 2, 4);   // EBC
-Generator.Encode("42", 69888, "0123456789ABCDEF", 2, 4); // 86E6
-Generator.TotalSlotsForOptions("0123456789ABCDEF", 2, 4); // 69888
+Generator.Encode("42", 42, hexAlphabet, 2, 4);    // "DC" (string)
+Generator.Encode("42", 257, hexAlphabet, 2, 4);   // "EBC" (string)
+Generator.Encode("42", 69888, hexAlphabet, 2, 4); // "86E6" (string)
+Generator.TotalSlotsForOptions(hexAlphabet, 2, 4); // 69888 (long)
 
 // 错误
 try {
-    Generator.Encode("42", 1, "aab");       // invalid_alphabet
+    Generator.Encode("42", 1, "aab");       // throws HandyIdException; ErrorCode == "invalid_alphabet" (string)
 } catch (HandyIdException error) {
-    Console.WriteLine(error.ErrorCode);
+    Console.WriteLine(error.ErrorCode);     // "invalid_alphabet" (string)
 }
 try {
-    Generator.Encode("42", 1, null, 5, 3);  // invalid_length
+    Generator.Encode("42", 1, null, 5, 3);  // throws HandyIdException; ErrorCode == "invalid_length" (string)
 } catch (HandyIdException error) {
-    Console.WriteLine(error.ErrorCode);
+    Console.WriteLine(error.ErrorCode);     // "invalid_length" (string)
 }
 ```
 
-错误的种子不会被检测出来：另一个种子的格式合法编码会解码为不同的槽位。请按组件上下文
-路由编码，并将种子 + 字母表 + 长度范围与存储的 ID 一起持久化。
+Seed 映射是命名空间绑定，不是经过认证的绑定：另一个 Seed 的格式合法编码在当前 Seed
+下会解码为另一个槽位，格式/checksum 校验不能证明 Seed 来源。请按组件上下文路由编码，
+并将种子 + 字母表 + 长度范围与存储的 ID 一起持久化。若必须拒绝来自其他组件/Seed 的
+编码，请使用可选短生产者签名，并为每个 Seed/组件使用独立的生产者密钥（错误密钥或被篡改
+的 tag 会以 `id_signature_verification_failed` 失败）；checksum 与 Seed 无关，多个 Seed
+共用同一密钥时错误 Seed 的编码仍会验签成功并解码为另一个槽位。此 C# 封装不提供生产者
+签名 API——请使用 Go API（`Options.Signature`、`SignSlot`/`VerifySignedID`）或 CLI
+（`-producer-key`）。4 位 tag 是轻量级在线检查；离线验证需要至少 128 bit tag 熵
+（base 20 下为 30 位），或使用由可信公钥验证的 Ed25519 签名 Structured Seed 来验证 Seed
+来源。参见[根 README](https://github.com/FachengG/handyid/blob/main/README.zh-CN.md#错误-seed-的编码与如何拒绝)。
 
 ## 完整 API 示例（所有暴露的 C# 符号）
 
 ```csharp
 using HandyId;
 
+string hexAlphabet = "0123456789ABCDEF";
+
 // 常量
-Console.WriteLine(Generator.FormatVersion); // 1
-Console.WriteLine(Generator.MinLength);     // 4
-Console.WriteLine(Generator.MaxLength);     // 12
-Console.WriteLine(Generator.BaseAlphabet);  // 3457DFHJPRTaefhjnrty
-Console.WriteLine(Generator.TotalSlots);    // 4311578947360000
+Console.WriteLine(Generator.FormatVersion); // 1 (int)
+Console.WriteLine(Generator.MinLength);     // 4 (int)
+Console.WriteLine(Generator.MaxLength);     // 12 (int)
+Console.WriteLine(Generator.BaseAlphabet);  // "3457DFHJPRTaefhjnrty" (string)
+Console.WriteLine(Generator.TotalSlots);    // 4311578947360000 (long)
 
 // 辅助函数
-Console.WriteLine(Generator.Normalize(" 57DF\n"));  // 57DF
-Console.WriteLine(Generator.ValidateSeed("42"));    // True
-Console.WriteLine(Generator.ValidateSeed("   "));   // False
-Console.WriteLine(Generator.ValidCode("y4PR"));     // True
-Console.WriteLine(Generator.ValidCode("579d"));     // False
+Console.WriteLine(Generator.Normalize(" 57DF\n"));  // "57DF" (string)
+Console.WriteLine(Generator.ValidateSeed("42"));    // True (bool)
+Console.WriteLine(Generator.ValidateSeed("   "));   // False (bool)
+Console.WriteLine(Generator.ValidCode("y4PR"));     // True (bool)
+Console.WriteLine(Generator.ValidCode("579d"));     // False (bool)
 
 // 字母表重载
-Console.WriteLine(Generator.Alphabet("42"));                       // n7RehD3arPTFt54fyHjJ
-Console.WriteLine(Generator.Alphabet("42", "0123456789ABCDEF"));   // 46213DCBA87590EF
-Console.WriteLine(Generator.Alphabet("42", null, 2, 4));           // n7RehD3arPTFt54fyHjJ
+Console.WriteLine(Generator.Alphabet("42"));                       // "n7RehD3arPTFt54fyHjJ" (string)
+Console.WriteLine(Generator.Alphabet("42", hexAlphabet));          // "46213DCBA87590EF" (string)
+Console.WriteLine(Generator.Alphabet("42", null, 2, 4));           // "n7RehD3arPTFt54fyHjJ" (string)
 
 // 编码 / 解码（还原原始槽位）
-Console.WriteLine(Generator.Encode("42", 1));                      // y4PR
-Console.WriteLine(Generator.Encode("42", 42));                     // JaD3
-Console.WriteLine(Generator.Encode("42", 42, "0123456789ABCDEF")); // 3137
-Console.WriteLine(Generator.Encode("42", 1, null, 2, 4));          // 4R
-Console.WriteLine(Generator.Encode("42", 42, "0123456789ABCDEF", 2, 4)); // DC
-Console.WriteLine(Generator.Decode("42", "y4PR"));                 // 1
-Console.WriteLine(Generator.Decode("42", "3137", "0123456789ABCDEF")); // 42
-Console.WriteLine(Generator.Decode("42", "4R", null, 2, 4));       // 1
-Console.WriteLine(Generator.Decode("42", "DC", "0123456789ABCDEF", 2, 4)); // 42
+Console.WriteLine(Generator.Encode("42", 1));                      // "y4PR" (string)
+Console.WriteLine(Generator.Encode("42", 42));                     // "JaD3" (string)
+Console.WriteLine(Generator.Encode("42", 42, hexAlphabet));        // "3137" (string)
+Console.WriteLine(Generator.Encode("42", 1, null, 2, 4));          // "4R" (string)
+Console.WriteLine(Generator.Encode("42", 42, hexAlphabet, 2, 4));  // "DC" (string)
+Console.WriteLine(Generator.Decode("42", "y4PR"));                 // 1 (long)
+Console.WriteLine(Generator.Decode("42", "3137", hexAlphabet));    // 42 (long)
+Console.WriteLine(Generator.Decode("42", "4R", null, 2, 4));       // 1 (long)
+Console.WriteLine(Generator.Decode("42", "DC", hexAlphabet, 2, 4)); // 42 (long)
 
 // 校验 / valid
 ValidationResult result = Generator.Validate("42", "  y4PR\n", trim: true);
-Console.WriteLine($"{result.Code} {result.Slot}"); // y4PR 1
-Console.WriteLine(Generator.Validate("42", "y4PR").Slot); // 1
-Console.WriteLine(Generator.Validate("42", " 4R ", true, null, 2, 4).Slot); // 1
-Console.WriteLine(Generator.Valid("42", "Hae3"));                    // True
-Console.WriteLine(Generator.Valid("42", "Hae3", false));             // True
-Console.WriteLine(Generator.Valid("42", "DC", false, "0123456789ABCDEF", 2, 4)); // True
-Console.WriteLine(Generator.Valid("42", "579d"));                    // False
+Console.WriteLine($"{result.Code} {result.Slot}"); // "y4PR 1" (string)
+Console.WriteLine(Generator.Validate("42", "y4PR").Slot); // 1 (long)
+Console.WriteLine(Generator.Validate("42", " 4R ", true, null, 2, 4).Slot); // 1 (long)
+Console.WriteLine(Generator.Valid("42", "Hae3"));                    // True (bool)
+Console.WriteLine(Generator.Valid("42", "Hae3", false));             // True (bool)
+Console.WriteLine(Generator.Valid("42", "DC", false, hexAlphabet, 2, 4)); // True (bool)
+Console.WriteLine(Generator.Valid("42", "579d"));                    // False (bool)
 
 // 容量辅助函数
-Console.WriteLine(Generator.TotalSlotsForAlphabet("0123456789ABCDEF")); // 300239975153664
-Console.WriteLine(Generator.TotalSlotsForOptions(null, 2, 4));          // 168400
-Console.WriteLine(Generator.TotalSlotsForOptions("0123456789ABCDEF", 2, 4)); // 69888
+Console.WriteLine(Generator.TotalSlotsForAlphabet(hexAlphabet)); // 300239975153664 (long)
+Console.WriteLine(Generator.TotalSlotsForOptions(null, 2, 4));          // 168400 (long)
+Console.WriteLine(Generator.TotalSlotsForOptions(hexAlphabet, 2, 4));   // 69888 (long)
 
 // 通过 HandyIdException.ErrorCode 查看每种错误码
 Action[] errors = {
-    () => Generator.Encode("   ", 1),             // invalid_seed
-    () => Generator.Encode("42", 1, "aab"),       // invalid_alphabet
-    () => Generator.Encode("42", 1, null, 5, 3),  // invalid_length
-    () => Generator.Encode("42", 0, null, 2, 4),  // exhausted
-    () => Generator.Decode("42", "579d"),         // invalid_code
+    () => Generator.Encode("   ", 1),             // throws HandyIdException; ErrorCode == "invalid_seed" (string)
+    () => Generator.Encode("42", 1, "aab"),       // throws HandyIdException; ErrorCode == "invalid_alphabet" (string)
+    () => Generator.Encode("42", 1, null, 5, 3),  // throws HandyIdException; ErrorCode == "invalid_length" (string)
+    () => Generator.Encode("42", 0, null, 2, 4),  // throws HandyIdException; ErrorCode == "exhausted" (string)
+    () => Generator.Decode("42", "579d"),         // throws HandyIdException; ErrorCode == "invalid_code" (string)
 };
 foreach (Action run in errors) {
     try {

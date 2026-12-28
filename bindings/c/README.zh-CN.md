@@ -31,7 +31,7 @@ C 共享库内嵌 **Go 编译的原生核心**：默认 Feistel 置换（或 Cry
 - **反馈不清晰。** 如果没有允许的字母表和长度范围，工作人员无法判断是看错了编码，
   还是编码本身无效。
 
-### 需求场景场景
+### 需求场景
 
 - 简短（默认 4 个字符）、无歧义、区分大小写的编码，能清晰打印在标签和小票上。
 - 确定性、无冲突、可逆的编码/解码，无运行时依赖，库也不做动态内存分配。
@@ -39,19 +39,20 @@ C 共享库内嵌 **Go 编译的原生核心**：默认 Feistel 置换（或 Cry
   FFI 调用方使用），返回状态码以及用于手工录入提示的已配置字母表。
 - 自定义字母表和长度范围（`1..32`，int64 安全），并与存储的 ID 一起持久化。
 
-### 实践建议建议
+### 实践建议
 
 - **开局/贴标：** 使用组件的种子对槽位编码，打印编码，并保存槽位 + 种子 + 字母表 +
   长度范围。
 - **手持终端/手工录入：** 调用 `handyid_validate` 并启用 `trim`；遇到
   `HANDYID_ERR_INVALID_CODE` 时显示所配置的字母表和允许的长度范围，让操作员发现看错
   的字符。
+- **按组件隔离种子：** 设备、订单、地块和巡检使用各自独立的稳定种子；另一个 seed 的编码仍按命名空间映射解码为另一个槽位，而不是在校验时失败（若需拒绝跨 seed 编码，可启用可选短生产者签名，并按组件使用独立的生产者签名密钥）。
 - **离线使用：** 将 `libhandyid` 随固件/应用一起分发；所有调用都是无状态且线程安全的。
 - **跨语言一致性：** 相同的种子和格式可在 Go、Python、JavaScript/TypeScript、Java、
   C#、C++、CLI 和 WASI 中工作，并由共享的黄金测试向量验证。
 
 ```c
-/* 创建：种子 "42"、槽位 1 -> "y4PR"（打印到标签上）。 */
+/* 创建：种子 "42"、槽位 1 -> "y4PR" (char[])（打印到标签上）。 */
 char code[32];
 handyid_encode("42", 1, code, sizeof(code));
 
@@ -100,13 +101,13 @@ int main(void) {
     long long slot = 0;
 
     if (handyid_encode("42", 1, code, sizeof(code)) == HANDYID_OK) {
-        printf("slot 1 -> %s\n", code); /* slot 1 -> y4PR */
+        printf("slot 1 -> %s\n", code); /* slot 1 -> "y4PR" (char[]) */
     }
     if (handyid_decode("42", "y4PR", &slot) == HANDYID_OK) {
-        printf("y4PR -> slot %lld\n", slot); /* y4PR -> slot 1 */
+        printf("y4PR -> slot %lld\n", slot); /* "y4PR" -> slot 1 (long long) */
     }
     if (handyid_validate("42", "  y4PR\n", 1, &slot, normalized, sizeof(normalized)) == HANDYID_OK) {
-        printf("validated %s -> slot %lld\n", normalized, slot); /* validated y4PR -> slot 1 */
+        printf("validated %s -> slot %lld\n", normalized, slot); /* validated "y4PR" (char[]) -> slot 1 (long long) */
     }
     return 0;
 }
@@ -132,18 +133,54 @@ Enhanced 模式：`handyid_encode_with_features(seed, NULL, 0, 0, "{\"enhanced\"
 ### 功能示例
 
 ```c
+const char* enhancedJson = "{\"enhanced\":true}";
+const char* checksumJson = "{\"checksum\":{\"enabled\":true,\"version\":1}}";
+const char* highEntropySeed = "use-a-high-entropy-seed";
+const char* seedMaterial = "0123456789abcdef";
+
 char code[64];
-if (handyid_encode_with_features("use-a-high-entropy-seed", NULL, 0, 0,
-                                 "{\"enhanced\":true}", 1, code, sizeof(code)) != HANDYID_OK) {
-    return 1;
-}
 long long slot = 0;
-if (handyid_decode_with_features("use-a-high-entropy-seed", NULL, 0, 0,
-                                 "{\"enhanced\":true}", code, &slot) != HANDYID_OK || slot != 1) {
+
+/* 基础格式（默认）：种子 "42"、槽位 1 -> "y4PR" (char[])。 */
+if (handyid_encode("42", 1, code, sizeof(code)) != HANDYID_OK) {
     return 1;
 }
+
+/* 校验和，默认范围 4..12 总长度：槽位 1 -> "43Ra" (char[])。 */
+if (handyid_encode_with_features("42", NULL, 0, 0, checksumJson, 1, code, sizeof(code)) != HANDYID_OK) {
+    return 1;
+}
+
+/* 与 4 字符数据部分对齐的校验和（最小 5、最大 13 总长度）：槽位 1 -> "y4PRf" (char[])。 */
+if (handyid_encode_with_features("42", NULL, 5, 13, checksumJson, 1, code, sizeof(code)) != HANDYID_OK) {
+    return 1;
+}
+if (handyid_decode_with_features("42", NULL, 5, 13, checksumJson, code, &slot) != HANDYID_OK || slot != 1) {
+    return 1;
+}
+
+/* Enhanced（校验和 + 不允许相邻相同字符，总长度 4..16）：
+   种子 "42"、槽位 1 -> "r4JF" (char[])。 */
+if (handyid_encode_with_features("42", NULL, 0, 0, enhancedJson, 1, code, sizeof(code)) != HANDYID_OK) {
+    return 1;
+}
+if (handyid_decode_with_features("42", NULL, 0, 0, enhancedJson, code, &slot) != HANDYID_OK || slot != 1) {
+    return 1;
+}
+
+/* 使用长种子的 Enhanced：槽位 1 -> "JD4H" (char[])。 */
+if (handyid_encode_with_features(highEntropySeed, NULL, 0, 0, enhancedJson, 1, code, sizeof(code)) != HANDYID_OK) {
+    return 1;
+}
+
+/* 同一长种子下对齐校验和：槽位 1 -> "yttnr" (char[])。 */
+if (handyid_encode_with_features(highEntropySeed, NULL, 5, 13, checksumJson, 1, code, sizeof(code)) != HANDYID_OK) {
+    return 1;
+}
+
+/* Structured Seed + 可选 Ed25519 签名。 */
 char structured[1024], pub[128], priv[128], signed_seed[2048], verify_json[2048];
-if (handyid_seed_structure("0123456789abcdef", NULL, 0, 0, "{\"enhanced\":true}",
+if (handyid_seed_structure(seedMaterial, NULL, 0, 0, enhancedJson,
                            structured, sizeof(structured)) != HANDYID_OK ||
     handyid_seed_keygen(pub, sizeof(pub), priv, sizeof(priv)) != HANDYID_OK ||
     handyid_seed_sign(structured, priv, "device-key", signed_seed, sizeof(signed_seed)) != HANDYID_OK ||
@@ -155,6 +192,17 @@ if (handyid_seed_structure("0123456789abcdef", NULL, 0, 0, "{\"enhanced\":true}"
 完整 API 文档（GitHub）：https://github.com/FachengG/handyid/blob/main/bindings/c/README.zh-CN.md
 
 C ABI 以下可选功能默认关闭： `handyid_capacity_for_options`、`handyid_capacity_for_options_128`（超过 int64 时用 high/low 两个 int64 拼装）、`handyid_shuffled_alphabet_with_features`、`handyid_encode_with_features`、`handyid_decode_with_features`、`handyid_validate_code_with_features`、`handyid_validate_checksum`、`handyid_suggest_corrections_json`、Profile 函数、Structured Seed 函数以及可选 Ed25519 函数（keygen/sign/verify_json/remove_signature）。
+
+`handyid_capacity_for_options_128(alphabet, min_length, max_length, settings_json, &high_out, &low_out)` 的输入为 `alphabet`（`NULL`/`""` 表示默认字母表）、`min_length`/`max_length`（`0` 表示默认范围 4/12）和 `settings_json`（如 `{"enhanced":true}`）；它返回状态码，并通过 `high_out` 与 `low_out` 输出两个带符号的 `int64` 半段。两个半段共同表示容量 `High * 2^64 + uint64(Low)`：`High` 是带符号的高 64 位，`Low` 是带符号的 `int64`，按无符号二进制补码 64 位值重新解释。支持的容量范围为 `0..2^127-1`；容量超过 `2^127-1` 的配置会返回 `HANDYID_ERR_CAPACITY_OVERFLOW` (-36)。当容量可放入 `int64` 时，`high_out` 为 `0` 且 `low_out >= 0`；但仅凭 `high_out == 0` 不能判断容量可放入 `int64`——`high_out == 0` 且 `low_out` 为负时，表示的值仍然大于 `INT64_MAX`（例如 Enhanced 4..16）。具体数值：
+
+| 配置 | `high_out` | `low_out` | 容量 |
+|---|---:|---:|---:|
+| Basic 4..12（空/NULL settings） | `0` | `4311578947360000` | `4311578947360000` |
+| Checksum 4..12（`{"checksum":{"enabled":true,"version":1}}`） | `0` | `215578947368000` | `215578947368000` |
+| Checksum 4..16（同上校验和 settings，范围 4/16） | `1` | `-2400856568471735232` | `34492631578947368000` |
+| Enhanced 4..16（`{"enhanced":true}`） | `0` | `-2422221098580565537` | `16024522975128986079` |
+
+完整说明见 [可选功能文档](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.zh-CN.md)。
 
 功能配置通过 JSON 传入，如 `{"enhanced":true}`、`{"cryptographic":true}`（要求带 128-bit Master Seed 的 Structured Seed；使用 Master Seed `"000102030405060708090a0b0c0d0e0f"` 时槽位 1 编码为 `"PTPHtneHR3j3"`）或 `{"checksum":{"enabled":true,"version":1}}`；空/NULL 表示全部关闭，行为与原 V1 完全一致。详见 [handyid.h](handyid.h) 与 [可选功能文档](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.zh-CN.md)。 使用高熵 Structured Seed 且域足够大时，Cryptographic 模式 ID 可在应用自行实现授权、过期/撤销与密钥轮换的前提下用作令牌类不透明标识符。
 
@@ -211,7 +259,7 @@ C ABI 以下可选功能默认关闭： `handyid_capacity_for_options`、`handyi
     </tr>
     <tr>
       <td align="center"><code>int handyid_validate_seed(seed)</code></td>
-      <td align="center">种子包含非空白字符时为 1，否则为 0。</td>
+      <td align="center">种子为按原样使用的非空白普通种子或合法 Structured Seed 时为 1，否则为 0（畸形 structured 形状返回 0）。</td>
     </tr>
     <tr>
       <td align="center"><code>int handyid_alphabet(seed, out, out_len)</code> / <code>handyid_shuffled_alphabet(seed, alphabet, out, out_len)</code> / <code>handyid_shuffled_alphabet_with_options(...)</code></td>
@@ -236,6 +284,8 @@ C ABI 以下可选功能默认关闭： `handyid_capacity_for_options`、`handyi
   </tbody>
 </table>
 
+`handyid_validate_seed` 委托给 Go `ValidateSeed`：按原样使用（不裁剪首尾空白、不转换大小写）的非空白普通种子或合法 Structured Seed 返回 `1`，空白输入或畸形 structured 形状返回 `0`。这是可用性/解析检查，不是安全检查，也不会验证 Ed25519 签名；如需来源验证，请使用可信公钥配合 `handyid_seed_verify_json`。
+
 状态码：`HANDYID_OK` (0)、`HANDYID_ERR_INVALID_SEED` (-1)、
 `HANDYID_ERR_EXHAUSTED` (-2)、`HANDYID_ERR_INVALID_CODE` (-3)、
 `HANDYID_ERR_BUFFER_TOO_SMALL` (-4)、`HANDYID_ERR_INTERNAL` (-5)、
@@ -244,35 +294,43 @@ C ABI 以下可选功能默认关闭： `handyid_capacity_for_options`、`handyi
 ## 自定义字母表与长度示例
 
 ```c
+const char* hexAlphabet = "0123456789ABCDEF";
 char out[64];
 long long slot = 0, total = 0;
 
-/* 默认：种子 42，槽位 42 -> "JaD3"，洗牌后字母表 n7RehD3arPTFt54fyHjJ */
+/* 默认：种子 42，槽位 42 -> "JaD3" (char[])，洗牌后字母表 n7RehD3arPTFt54fyHjJ */
 handyid_encode("42", 42, out, sizeof(out));
 
-/* 十六进制字母表：槽位 42 -> "3137"；最后一个槽位 -> "C52F865344E6" */
-handyid_encode_with_alphabet("42", "0123456789ABCDEF", 42, out, sizeof(out));
-handyid_total_slots_for_alphabet("0123456789ABCDEF", &total); /* 300239975153664 */
+/* 十六进制字母表：槽位 42 -> "3137" (char[])；最后一个槽位 -> "C52F865344E6" (char[]) */
+handyid_encode_with_alphabet("42", hexAlphabet, 42, out, sizeof(out));
+handyid_total_slots_for_alphabet(hexAlphabet, &total); /* total = 300239975153664 (long long) */
 
-/* 默认字母表，长度 2..4：槽位 1 -> "4R"，槽位 42 -> "54"，
-   槽位 401 -> "43R"，最后一个槽位 -> "fDjP"；total = 168400 */
+/* 默认字母表，长度 2..4：槽位 1 -> "4R" (char[])，槽位 42 -> "54" (char[])，
+   槽位 401 -> "43R" (char[])，最后一个槽位 -> "fDjP" (char[])；total = 168400 (long long) */
 handyid_encode_with_options("42", NULL, 2, 4, 42, out, sizeof(out));
 handyid_total_slots_for_options(NULL, 2, 4, &total);
 
-/* 十六进制 + 长度 2..4：槽位 42 -> "DC"，最后一个槽位 -> "86E6"；total = 69888 */
-handyid_encode_with_options("42", "0123456789ABCDEF", 2, 4, 42, out, sizeof(out));
-handyid_total_slots_for_options("0123456789ABCDEF", 2, 4, &total);
+/* 十六进制 + 长度 2..4：槽位 42 -> "DC" (char[])，最后一个槽位 -> "86E6" (char[])；total = 69888 (long long) */
+handyid_encode_with_options("42", hexAlphabet, 2, 4, 42, out, sizeof(out));
+handyid_total_slots_for_options(hexAlphabet, 2, 4, &total);
 
-/* 二进制字母表：槽位 42 -> "11111"；长度 2..4 时槽位 1 -> "00"，最后一个 -> "0101" */
+/* 二进制字母表：槽位 42 -> "11111" (char[])；长度 2..4 时槽位 1 -> "00" (char[])，最后一个 -> "0101" (char[]) */
 handyid_encode_with_alphabet("42", "01", 42, out, sizeof(out));
 handyid_encode_with_options("42", "01", 2, 4, 1, out, sizeof(out));
 
-/* 错误：非法字母表 "aab" -> -6；最小 5 > 最大 3 -> -7 */
+/* 错误：非法字母表 "aab" -> -6 (int)；最小 5 > 最大 3 -> -7 (int) */
 ```
 
-错误的种子不会被检测出来——另一个种子的格式合法编码会解码为不同的槽位。请按组件上下文
-路由编码，并保持种子稳定。种子 + 字母表 + 长度范围共同构成部署格式；请将它们与存储的
-ID 一起持久化。
+Seed 映射是命名空间绑定，不是经过认证的绑定：另一个 Seed 的格式合法编码在当前 Seed
+下会解码为另一个槽位，格式/checksum 校验不能证明 Seed 来源。请按组件上下文路由编码，
+并保持种子稳定。种子 + 字母表 + 长度范围共同构成部署格式；请将它们与存储的 ID 一起
+持久化。若必须拒绝来自其他组件/Seed 的编码，请使用可选短生产者签名，并为每个 Seed/组件
+使用独立的生产者密钥（错误密钥或被篡改的 tag 会以 `id_signature_verification_failed`
+失败）；checksum 与 Seed 无关，多个 Seed 共用同一密钥时错误 Seed 的编码仍会验签成功并
+解码为另一个槽位。此 C 封装不提供生产者签名 API——请使用 Go API（`Options.Signature`、
+`SignSlot`/`VerifySignedID`）或 CLI（`-producer-key`）。4 位 tag 是轻量级在线检查；离线
+验证需要至少 128 bit tag 熵（base 20 下为 30 位），或使用由可信公钥验证的 Ed25519 签名
+Structured Seed 来验证 Seed 来源。参见[根 README](https://github.com/FachengG/handyid/blob/main/README.zh-CN.md#错误-seed-的编码与如何拒绝)。
 
 ## 完整 API 示例（所有导出的 C 函数）
 
@@ -281,6 +339,7 @@ ID 一起持久化。
 #include "handyid.h"
 
 int main(void) {
+    const char* hexAlphabet = "0123456789ABCDEF";
     char buf[128];
     char code[64];
     char normalized[64];
@@ -289,78 +348,78 @@ int main(void) {
 
     /* 版本 / 格式常量 */
     printf("%d %d %d %lld\n",
-           handyid_format_version(), /* 1 */
-           handyid_min_length(),     /* 4 */
-           handyid_max_length(),     /* 12 */
-           handyid_total_slots());   /* 4311578947360000 */
+           handyid_format_version(), /* 1 (int) */
+           handyid_min_length(),     /* 4 (int) */
+           handyid_max_length(),     /* 12 (int) */
+           handyid_total_slots());   /* 4311578947360000 (long long) */
 
     /* 字母表 */
-    handyid_base_alphabet(buf, sizeof(buf));          /* 3457DFHJPRTaefhjnrty */
-    handyid_alphabet("42", buf, sizeof(buf));         /* n7RehD3arPTFt54fyHjJ */
-    handyid_shuffled_alphabet("42", "0123456789ABCDEF", buf, sizeof(buf));
-    /* 46213DCBA87590EF */
+    handyid_base_alphabet(buf, sizeof(buf));          /* "3457DFHJPRTaefhjnrty" (char[]) */
+    handyid_alphabet("42", buf, sizeof(buf));         /* "n7RehD3arPTFt54fyHjJ" (char[]) */
+    handyid_shuffled_alphabet("42", hexAlphabet, buf, sizeof(buf));
+    /* "46213DCBA87590EF" (char[]) */
     handyid_shuffled_alphabet_with_options("42", NULL, 2, 4, buf, sizeof(buf));
-    /* n7RehD3arPTFt54fyHjJ */
+    /* "n7RehD3arPTFt54fyHjJ" (char[]) */
 
     /* 编码：默认、自定义字母表、自定义长度、组合 */
-    handyid_encode("42", 1, code, sizeof(code));       /* y4PR */
-    handyid_encode("42", 42, code, sizeof(code));      /* JaD3 */
-    handyid_encode_with_alphabet("42", "0123456789ABCDEF", 42, code, sizeof(code));
-    /* 3137 */
+    handyid_encode("42", 1, code, sizeof(code));       /* "y4PR" (char[]) */
+    handyid_encode("42", 42, code, sizeof(code));      /* "JaD3" (char[]) */
+    handyid_encode_with_alphabet("42", hexAlphabet, 42, code, sizeof(code));
+    /* "3137" (char[]) */
     handyid_encode_with_options("42", NULL, 2, 4, 401, code, sizeof(code));
-    /* 43R */
-    handyid_encode_with_options("42", "0123456789ABCDEF", 2, 4, 42, code, sizeof(code));
-    /* DC */
+    /* "43R" (char[]) */
+    handyid_encode_with_options("42", hexAlphabet, 2, 4, 42, code, sizeof(code));
+    /* "DC" (char[]) */
     handyid_encode_with_options("42", "01", 2, 4, 1, code, sizeof(code));
-    /* 00 */
+    /* "00" (char[]) */
 
     /* 解码 / 还原原始槽位 */
-    handyid_decode("42", "y4PR", &slot);               /* slot = 1 */
-    handyid_decode_with_alphabet("42", "0123456789ABCDEF", "3137", &slot);
-    /* slot = 42 */
+    handyid_decode("42", "y4PR", &slot);               /* slot = 1 (long long) */
+    handyid_decode_with_alphabet("42", hexAlphabet, "3137", &slot);
+    /* slot = 42 (long long) */
     handyid_decode_with_options("42", NULL, 2, 4, "43R", &slot);
-    /* slot = 401 */
-    handyid_decode_with_options("42", "0123456789ABCDEF", 2, 4, "DC", &slot);
-    /* slot = 42 */
+    /* slot = 401 (long long) */
+    handyid_decode_with_options("42", hexAlphabet, 2, 4, "DC", &slot);
+    /* slot = 42 (long long) */
 
     /* 校验 + 裁剪 + 反向查找（默认、自定义字母表、自定义长度） */
     handyid_validate("42", "  y4PR\n", 1, &slot, normalized, sizeof(normalized));
-    /* normalized="y4PR", slot=1 */
-    handyid_validate_with_alphabet("42", "0123456789ABCDEF", " 3137 ", 1, &slot,
+    /* normalized = "y4PR" (char[]), slot = 1 (long long) */
+    handyid_validate_with_alphabet("42", hexAlphabet, " 3137 ", 1, &slot,
                                    normalized, sizeof(normalized));
-    /* normalized="3137", slot=42 */
+    /* normalized = "3137" (char[]), slot = 42 (long long) */
     handyid_validate_with_options("42", NULL, 2, 4, "  4R ", 1, &slot,
                                   normalized, sizeof(normalized));
-    /* normalized="4R", slot=1 */
-    handyid_validate_with_options("42", "0123456789ABCDEF", 2, 4, " EBC ", 1, &slot,
+    /* normalized = "4R" (char[]), slot = 1 (long long) */
+    handyid_validate_with_options("42", hexAlphabet, 2, 4, " EBC ", 1, &slot,
                                   normalized, sizeof(normalized));
-    /* normalized="EBC", slot=257 */
+    /* normalized = "EBC" (char[]), slot = 257 (long long) */
 
     /* 规范化、种子校验与格式校验 */
-    handyid_normalize(" 57DF\n", buf, sizeof(buf));   /* 57DF */
-    handyid_validate_seed("42");                       /* 1（合法） */
-    handyid_validate_seed("   ");                      /* 0（非法） */
-    handyid_valid_code("y4PR");                        /* 1 */
-    handyid_valid_code("579d");                        /* 0 */
+    handyid_normalize(" 57DF\n", buf, sizeof(buf));   /* "57DF" (char[]) */
+    handyid_validate_seed("42");                       /* 1 (int, 合法) */
+    handyid_validate_seed("   ");                      /* 0 (int, 非法) */
+    handyid_valid_code("y4PR");                        /* 1 (int) */
+    handyid_valid_code("579d");                        /* 0 (int) */
 
     /* 容量 */
-    handyid_total_slots_for_alphabet("0123456789ABCDEF", &total);
-    /* 300239975153664 */
+    handyid_total_slots_for_alphabet(hexAlphabet, &total);
+    /* total = 300239975153664 (long long) */
     handyid_total_slots_for_options(NULL, 2, 4, &total);
-    /* 168400 */
-    handyid_total_slots_for_options("0123456789ABCDEF", 2, 4, &total);
-    /* 69888 */
+    /* total = 168400 (long long) */
+    handyid_total_slots_for_options(hexAlphabet, 2, 4, &total);
+    /* total = 69888 (long long) */
 
     /* 错误状态：-1 invalid_seed、-2 exhausted、-3 invalid_code、
        -4 buffer_too_small、-6 invalid_alphabet、-7 invalid_length */
     printf("%d %d %d %d %d\n",
-           handyid_encode("", 1, code, sizeof(code)),              /* -1 */
-           handyid_encode("42", 0, code, sizeof(code)),            /* -2 */
-           handyid_validate("42", "579d", 0, &slot, NULL, 0),      /* -3 */
-           handyid_encode("42", 1, code, 2),                       /* -4 */
-           handyid_encode_with_options("42", "0123456789ABCDEF", 5, 3, 1,
-                                       code, sizeof(code)));       /* -7 */
-    handyid_encode_with_alphabet("42", "aab", 1, code, sizeof(code)); /* -6 */
+           handyid_encode("", 1, code, sizeof(code)),              /* -1 (int) */
+           handyid_encode("42", 0, code, sizeof(code)),            /* -2 (int) */
+           handyid_validate("42", "579d", 0, &slot, NULL, 0),      /* -3 (int) */
+           handyid_encode("42", 1, code, 2),                       /* -4 (int) */
+           handyid_encode_with_options("42", hexAlphabet, 5, 3, 1,
+                                       code, sizeof(code)));       /* -7 (int) */
+    handyid_encode_with_alphabet("42", "aab", 1, code, sizeof(code)); /* -6 (int) */
     return 0;
 }
 ```

@@ -1,6 +1,7 @@
 package handyid
 
 import (
+	"errors"
 	"fmt"
 	"math/big"
 )
@@ -83,7 +84,15 @@ func (g *Generator) TotalSlotsBig() *big.Int {
 }
 
 // EncodeSlotBig encodes an arbitrary-precision 1-based slot. It accepts the
-// full capacity for optional-feature and enhanced profiles.
+// full capacity for optional-feature and enhanced profiles. For generators
+// without optional features the slot must fit in int64 and be within
+// [1, TotalSlots()].
+//
+// Slots outside the addressable range, including nil or non-positive values,
+// return a *CodeError with Kind [CodeErrorKindExhausted] wrapping
+// [ErrExhausted]: Error() equals the legacy ErrExhausted text, errors.Is
+// matches ErrExhausted, and errors.As works. Encode-path exhausted errors do
+// not match [ErrInvalidCode].
 func (g *Generator) EncodeSlotBig(slot *big.Int) (string, error) {
 	if g.features != nil && g.features.signatureEnabled {
 		return "", ErrIDSignatureKeyRequired
@@ -94,7 +103,7 @@ func (g *Generator) EncodeSlotBig(slot *big.Int) (string, error) {
 func (g *Generator) encodeSlotBigInternal(slot *big.Int) (string, error) {
 	if g.features == nil {
 		if slot == nil || !slot.IsInt64() {
-			return "", ErrExhausted
+			return "", g.encodeExhaustedError()
 		}
 		return g.EncodeSlot(slot.Int64())
 	}
@@ -103,7 +112,7 @@ func (g *Generator) encodeSlotBigInternal(slot *big.Int) (string, error) {
 
 func (g *Generator) encodeFeatureSlotBig(slot *big.Int) (string, error) {
 	if slot == nil || slot.Sign() <= 0 || slot.Cmp(g.featureTotal) > 0 {
-		return "", ErrExhausted
+		return "", g.encodeExhaustedError()
 	}
 	cfg := g.features
 	if cfg.cryptographic {
@@ -123,12 +132,15 @@ func (g *Generator) encodeFeatureSlotBig(slot *big.Int) (string, error) {
 			remaining.Sub(remaining, count)
 			width++
 			if width > cfg.maxDataWidth {
-				return "", ErrExhausted
+				return "", g.encodeExhaustedError()
 			}
 		}
 		permuted := cfg.readability.permute(local, width, g.seed)
 		data, err := cfg.readability.unrank(permuted, width, g.alphabet)
 		if err != nil {
+			if errors.Is(err, ErrExhausted) {
+				return "", g.encodeExhaustedError()
+			}
 			return "", err
 		}
 		return g.attachChecksum(data), nil
@@ -144,7 +156,7 @@ func (g *Generator) encodeFeatureSlotBig(slot *big.Int) (string, error) {
 		remaining.Sub(remaining, capacity)
 		width++
 		if width > cfg.maxDataWidth {
-			return "", ErrExhausted
+			return "", g.encodeExhaustedError()
 		}
 		capacity.Mul(capacity, bigBase)
 	}
@@ -161,7 +173,7 @@ func (g *Generator) encodeFeatureSlotBig(slot *big.Int) (string, error) {
 
 func (g *Generator) encodeFeatureSlot(slot int64) (string, error) {
 	if slot < 1 {
-		return "", ErrExhausted
+		return "", g.encodeExhaustedError()
 	}
 	return g.encodeFeatureSlotBig(big.NewInt(slot))
 }
@@ -191,7 +203,7 @@ func (g *Generator) decodeFeatureSlot(code string) (int64, error) {
 		return 0, err
 	}
 	if !slot.IsInt64() {
-		return 0, ErrExhausted
+		return 0, newExhaustedCodeError(ErrExhausted, g.baseAlphabet, g.minLength, g.maxLength)
 	}
 	return slot.Int64(), nil
 }
@@ -202,18 +214,18 @@ func (g *Generator) decodeFeatureSlotBig(code string) (*big.Int, error) {
 		return g.decodeCryptographicSlotBig(code)
 	}
 	if len(code) < g.minLength || len(code) > g.maxLength {
-		return nil, errInvalidLengthRange(len(code), g.minLength, g.maxLength)
+		return nil, errInvalidLengthRange(len(code), g.minLength, g.maxLength, g.baseAlphabet)
 	}
 	for i := 0; i < len(code); i++ {
 		if indexOfByte(g.baseAlphabet, code[i]) < 0 {
-			return nil, errInvalidCharacterAt(code[i], i, g.baseAlphabet)
+			return nil, errInvalidCharacterAt(code, code[i], i, g.baseAlphabet, g.minLength, g.maxLength)
 		}
 	}
 	var data string
 	var checksumByte byte
 	if cfg.checksumEnabled {
 		if !cfg.checksum.verify([]byte(code)) {
-			return nil, ErrChecksumMismatch
+			return nil, errChecksumMismatchFor(g.baseAlphabet, g.minLength, g.maxLength, cfg.checksumVersion)
 		}
 		data = code[:len(code)-1]
 		checksumByte = code[len(code)-1]
@@ -223,10 +235,13 @@ func (g *Generator) decodeFeatureSlotBig(code string) (*big.Int, error) {
 	width := len(data)
 	if cfg.readability != nil {
 		if err := cfg.readability.check([]byte(data), checksumByte); err != nil {
-			return nil, err
+			return nil, newReadabilityCodeError(err, code, g.baseAlphabet, g.minLength, g.maxLength)
 		}
 		rank, err := cfg.readability.rank([]byte(data), width, g.alphabet)
 		if err != nil {
+			if errors.Is(err, ErrReadabilityViolation) {
+				return nil, newReadabilityCodeError(err, code, g.baseAlphabet, g.minLength, g.maxLength)
+			}
 			return nil, err
 		}
 		local, err := cfg.readability.inversePermute(rank, width, g.seed)
@@ -240,7 +255,7 @@ func (g *Generator) decodeFeatureSlotBig(code string) (*big.Int, error) {
 		slot := offset.Add(offset, local)
 		slot.Add(slot, big.NewInt(1))
 		if slot.Cmp(g.featureTotal) > 0 {
-			return nil, ErrExhausted
+			return nil, newExhaustedCodeError(ErrExhausted, g.baseAlphabet, g.minLength, g.maxLength)
 		}
 		return slot, nil
 	}
@@ -249,7 +264,7 @@ func (g *Generator) decodeFeatureSlotBig(code string) (*big.Int, error) {
 	for i := 0; i < len(data); i++ {
 		pos := indexOfByte(g.alphabet, data[i])
 		if pos < 0 {
-			return nil, errInvalidCharacterAt(data[i], i, g.alphabet)
+			return nil, errInvalidCharacterAt(code, data[i], i, g.alphabet, g.minLength, g.maxLength)
 		}
 		encoded.Mul(encoded, bigBase)
 		encoded.Add(encoded, big.NewInt(int64(pos)))
@@ -264,19 +279,25 @@ func (g *Generator) decodeFeatureSlotBig(code string) (*big.Int, error) {
 	slot := offset.Add(offset, index)
 	slot.Add(slot, big.NewInt(1))
 	if slot.Sign() <= 0 || slot.Cmp(g.featureTotal) > 0 {
-		return nil, ErrExhausted
+		return nil, newExhaustedCodeError(ErrExhausted, g.baseAlphabet, g.minLength, g.maxLength)
 	}
 	return slot, nil
 }
 
-func errInvalidLengthRange(got, minLength, maxLength int) error {
-	return fmt.Errorf("%w: length %d is outside the allowed range %d..%d",
+func errInvalidLengthRange(got, minLength, maxLength int, alphabet string) error {
+	cause := fmt.Errorf("%w: length %d is outside the allowed range %d..%d",
 		ErrInvalidLength, got, minLength, maxLength)
+	return newCodeError(CodeErrorKindLength, cause, alphabet, minLength, maxLength)
 }
 
-func errInvalidCharacterAt(ch byte, index int, alphabet string) error {
-	return fmt.Errorf("%w: character %q at position %d is not in the allowed alphabet %s",
+func errInvalidCharacterAt(code string, ch byte, index int, alphabet string, minLength, maxLength int) error {
+	cause := fmt.Errorf("%w: character %q at position %d is not in the allowed alphabet %s",
 		ErrInvalidCharacter, ch, index+1, alphabet)
+	return newCharacterCodeError(cause, code, alphabet, index+1, ch, minLength, maxLength)
+}
+
+func errChecksumMismatchFor(alphabet string, minLength, maxLength, version int) error {
+	return newChecksumCodeError(fmt.Errorf("%w", ErrChecksumMismatch), alphabet, minLength, maxLength, version)
 }
 
 func indexOfByte(text string, ch byte) int {

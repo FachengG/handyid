@@ -23,11 +23,12 @@
   ID 需要人工转抄和重新录入；`0/O`、`1/I/l`、`2/Z`、`6/G`、`8/B`、`9/g` 以及 `K/k`
   等大小写字母对很容易混淆。
 - **静默的解释错误。** 打错一个字符后的编码可能仍然格式合法，却解码为错误的槽位。
+  若需拒绝跨组件/错误 Seed 编码，可启用可选短生产者签名并按组件使用独立生产者密钥。
 - **离线 C++ 应用。** 嵌入式、桌面和手持 C++ 工具无法总是联网查询数据库来解释或校验
   某个 ID。
 - **不同团队重复实现逻辑。** C++ 和后端服务各自重新实现 ID 编码，导致两侧结果不一致。
 
-### 需求场景场景
+### 需求场景
 
 - 简短（默认 4 个字符）、无歧义、区分大小写的编码，打印清晰。
 - 无需数据库的确定性、无冲突、可逆的编码 ↔ 槽位映射。
@@ -36,25 +37,27 @@
 - 自定义字母表和长度范围（`1..32`，int64 安全），与存储的 ID 一起持久化，并在所有
   其他语言绑定间共享。
 
-### 实践建议建议
+### 实践建议
 
 - **开局/贴标：** 使用组件种子对槽位编码，打印编码，并持久化保存槽位 + 种子 +
   字母表 + 长度范围。
 - **手工录入：** 开启裁剪后进行规范化并调用 `validate`；捕获 `handyid::Error` 并展示
   `what()`（其中列出允许的字符），方便操作员纠正输入。
-- **按组件隔离种子：** 设备、订单、地块和巡检使用各自独立的稳定种子；错误种子的编码
-  不会被拒绝，而是解码为另一个槽位。
+- **按组件隔离种子：** 设备、订单、地块和巡检使用各自独立的稳定种子。Seed 映射是
+  命名空间绑定，不是经过认证的绑定：另一个 Seed 的编码会解码为另一个槽位。若需拒绝
+  跨 Seed 编码，请通过 Go API 或 CLI 使用可选短生产者签名，并按 Seed/组件使用独立密钥
+  （此 C++ 封装不提供生产者签名 API；参见[根 README](https://github.com/FachengG/handyid/blob/main/README.zh-CN.md#错误-seed-的编码与如何拒绝)）。
 - **跨语言一致性：** 相同的种子和格式可在 Go、Python、JavaScript/TypeScript、Java、
   C#、C、CLI 和 WASI 中工作，并由共享的黄金测试向量验证。
 
 ```cpp
-// 创建：种子 "42"、槽位 1 -> "y4PR"（打印到标签上）。
+// 创建：种子 "42"、槽位 1 -> "y4PR" (std::string)（打印到标签上）。
 handyid::Generator g("42");
 std::string code = g.encode(1);
 
 // 之后手工录入：去除空白、校验，出错时显示允许的字母表。
 try {
-    auto checked = g.validate("  y4PR\n", true); // code "y4PR", slot 1
+    auto checked = g.validate("  y4PR\n", true); // code "y4PR" (std::string), slot 1 (std::int64_t)
 } catch (const handyid::Error& error) {
     std::cerr << error.what() << "\n";           // 列出允许的字符
 }
@@ -97,13 +100,13 @@ int main() {
     using handyid::Generator;
 
     Generator g("42");
-    std::cout << g.encode(1) << "\n";          // y4PR
-    std::cout << g.decode("y4PR") << "\n";     // 1
-    std::cout << g.alphabet() << "\n";         // n7RehD3arPTFt54fyHjJ
+    std::cout << g.encode(1) << "\n";          // "y4PR" (std::string)
+    std::cout << g.decode("y4PR") << "\n";     // 1 (std::int64_t)
+    std::cout << g.alphabet() << "\n";         // "n7RehD3arPTFt54fyHjJ" (std::string)
 
     handyid::ValidationResult checked = g.validate("  y4PR\n", true);
-    std::cout << checked.code << " " << checked.slot << "\n"; // y4PR 1
-    std::cout << g.valid("Hae3") << "\n";      // 1 (true)
+    std::cout << checked.code << " " << checked.slot << "\n"; // "y4PR" (std::string), 1 (std::int64_t)
+    std::cout << g.valid("Hae3") << "\n";      // 1 (bool)
 }
 ```
 
@@ -125,22 +128,60 @@ int main() {
 
 Enhanced 模式：`handyid::encodeWithFeatures(seed, slot, {}, 0, 0, "{\"enhanced\":true}")`。
 
-Cryptographic 模式：`handyid::structureSeed(masterHex, "", 0, 0, "{\"cryptographic\":true}")`，再用 `handyid::seedEncode(structuredSeed, slot)` / `seedDecode`；要求高熵 Structured Seed。示例：`handyid::seedEncode(handyid::structureSeed("000102030405060708090a0b0c0d0e0f", "", 0, 0, "{\"cryptographic\":true}"), 1)` 返回 `"PTPHtneHR3j3"`。 使用高熵 Structured Seed 且域足够大时，Cryptographic 模式 ID 可在应用自行实现授权、过期/撤销与密钥轮换的前提下用作令牌类不透明标识符。
+Cryptographic 模式：`handyid::structureSeed(master, "", 0, 0, "{\"cryptographic\":true}")`，再用 `handyid::seedEncode(structuredSeed, slot)` / `seedDecode`；要求带 128-bit master 的高熵 Structured Seed。使用下方功能示例中的示例 master 时，槽位 1 编码为 `"PTPHtneHR3j3"`。 使用高熵 Structured Seed 且域足够大时，Cryptographic 模式 ID 可在应用自行实现授权、过期/撤销与密钥轮换的前提下用作令牌类不透明标识符。
 
 ### 功能示例
 
 ```cpp
-handyid::FeatureGenerator g("use-a-high-entropy-seed", "", 0, 0, "{\"enhanced\":true}");
-const std::string code = g.encode(1);
-if (g.decode(code) != 1 || !g.valid(code)) {
-    throw std::runtime_error("round-trip failed");
+const std::string checksumJson = "{\"checksum\":{\"enabled\":true,\"version\":1}}";
+const std::string enhancedJson = "{\"enhanced\":true}";
+const std::string longSeed = "use-a-high-entropy-seed";
+const std::string seedMaterial = "0123456789abcdef";
+const std::string master = "000102030405060708090a0b0c0d0e0f";
+const std::string cryptoJson = "{\"cryptographic\":true}";
+
+// 基础格式：种子 "42"、槽位 1 -> "y4PR" (std::string)
+const std::string basic = handyid::Generator("42").encode(1);
+
+// 校验和，默认范围 4..12 总长度：槽位 1 -> "43Ra" (std::string)
+handyid::FeatureGenerator checksum("42", "", 0, 0, checksumJson);
+const std::string checksumCode = checksum.encode(1);
+
+// 与 4 字符数据部分对齐的校验和（最小 5、最大 13 总长度）：槽位 1 -> "y4PRf" (std::string)
+handyid::FeatureGenerator aligned("42", "", 5, 13, checksumJson);
+const std::string alignedCode = aligned.encode(1);
+if (aligned.decode(alignedCode) != 1) { // 解码 -> 1 (std::int64_t)
+    throw std::runtime_error("checksum round-trip failed");
 }
+
+// Enhanced（校验和 + 不允许相邻相同字符，总长度 4..16）：
+// 种子 "42"、槽位 1 -> "r4JF" (std::string)
+handyid::FeatureGenerator enhanced("42", "", 0, 0, enhancedJson);
+const std::string enhancedCode = enhanced.encode(1);
+if (enhanced.decode(enhancedCode) != 1 || !enhanced.valid(enhancedCode)) {
+    throw std::runtime_error("enhanced round-trip failed");
+}
+
+// 使用长种子的 Enhanced：槽位 1 -> "JD4H" (std::string)
+handyid::FeatureGenerator highEntropy(longSeed, "", 0, 0, enhancedJson);
+const std::string highEntropyCode = highEntropy.encode(1);
+
+// 同一长种子下对齐校验和：槽位 1 -> "yttnr" (std::string)
+handyid::FeatureGenerator highEntropyChecksum(longSeed, "", 5, 13, checksumJson);
+const std::string highEntropyChecksumCode = highEntropyChecksum.encode(1);
+
+// Cryptographic 模式（FF1/AES-256）：槽位 1 -> "PTPHtneHR3j3" (std::string)
+const std::string structuredCrypto =
+    handyid::structureSeed(master, "", 0, 0, cryptoJson);
+const std::string cryptoCode = handyid::seedEncode(structuredCrypto, 1);
+
+// Structured Seed + 可选 Ed25519 签名
 const std::string structured =
-    handyid::structureSeed("0123456789abcdef", "", 0, 0, "{\"enhanced\":true}");
+    handyid::structureSeed(seedMaterial, "", 0, 0, enhancedJson);
 const handyid::Ed25519KeyPair keys = handyid::ed25519Keygen();
 const std::string signed_seed = handyid::seedSign(structured, keys.privateKey, "device-key");
 if (handyid::seedVerifyJson(signed_seed, keys.publicKey).find("\"valid\"") == std::string::npos ||
-    handyid::seedDecode(signed_seed, handyid::seedEncode(signed_seed, 42)) != 42) {
+    handyid::seedDecode(signed_seed, handyid::seedEncode(signed_seed, 42)) != 42) { // 42 (std::int64_t)
     throw std::runtime_error("structured seed or signature failed");
 }
 ```
@@ -154,7 +195,7 @@ if (handyid::seedVerifyJson(signed_seed, keys.publicKey).find("\"valid\"") == st
 
 - 常量：`kFormatVersion`（1）、`kMinLength`（4）、`kMaxLength`（12）、
   `kBaseAlphabet`（`"3457DFHJPRTaefhjnrty"`）、`kTotalSlots`（`4311578947360000`，
-  编译期推导）。
+  `long long`，编译期推导）。
 - `handyid::Error` —— 异常，提供 `status()`、`code()`（`invalid_seed`、
   `invalid_alphabet`、`invalid_length`、`exhausted`、`invalid_code` 等）、`what()`。
 - `handyid::ValidationResult { std::string code; std::int64_t slot; }`。
@@ -175,64 +216,73 @@ if (handyid::seedVerifyJson(signed_seed, keys.publicKey).find("\"valid\"") == st
 
 ```cpp
 using namespace handyid;
+const std::string hexAlphabet = "0123456789ABCDEF";
 
 // 默认格式（种子 42）
 Generator g("42");
-// slot 1 -> "y4PR", slot 42 -> "JaD3", slot 160001 -> "y4hPR"
-// 最后一个槽位 4311578947360000 -> "TtaTfDy5eejP"
+// slot 1 -> "y4PR" (std::string), slot 42 -> "JaD3" (std::string), slot 160001 -> "y4hPR" (std::string)
+// 最后一个槽位 4311578947360000 -> "TtaTfDy5eejP" (std::string)
 
 // 自定义字母表
-Generator hex("42", "0123456789ABCDEF");
-hex.alphabet();              // "46213DCBA87590EF"
-hex.encode(1);               // "6E3C"
-hex.encode(42);              // "3137"
-hex.decode("3137");          // 42
-hex.encode(300239975153664); // "C52F865344E6"（最后一个槽位）
+Generator hex("42", hexAlphabet);
+hex.alphabet();              // "46213DCBA87590EF" (std::string)
+hex.encode(1);               // "6E3C" (std::string)
+hex.encode(42);              // "3137" (std::string)
+hex.decode("3137");          // 42 (std::int64_t)
+hex.encode(300239975153664); // "C52F865344E6" (std::string)（最后一个槽位）
 
 // 二进制字母表
 Generator binary("42", "01");
-binary.encode(42);  // "11111"
-binary.encode(8176); // "010001100001"（最后一个槽位）
+binary.encode(42);  // "11111" (std::string)
+binary.encode(8176); // "010001100001" (std::string)（最后一个槽位）
 
 // 自定义长度范围（默认字母表，2..4）
 Generator shortGen("42", {}, 2, 4);
-shortGen.encode(1);     // "4R"
-shortGen.encode(42);    // "54"
-shortGen.encode(400);   // "DP"   （最后一个 2 字符槽位）
-shortGen.encode(401);   // "43R"  （第一个 3 字符槽位）
-shortGen.encode(168400); // "fDjP"（最后一个槽位）
+shortGen.encode(1);     // "4R" (std::string)
+shortGen.encode(42);    // "54" (std::string)
+shortGen.encode(400);   // "DP" (std::string)   （最后一个 2 字符槽位）
+shortGen.encode(401);   // "43R" (std::string)  （第一个 3 字符槽位）
+shortGen.encode(168400); // "fDjP" (std::string)（最后一个槽位）
 
 // 自定义字母表 + 自定义长度
-Generator hexShort("42", "0123456789ABCDEF", 2, 4);
-hexShort.encode(42);   // "DC"
-hexShort.encode(257);  // "EBC"
-hexShort.encode(69888); // "86E6"
+Generator hexShort("42", hexAlphabet, 2, 4);
+hexShort.encode(42);   // "DC" (std::string)
+hexShort.encode(257);  // "EBC" (std::string)
+hexShort.encode(69888); // "86E6" (std::string)
 
 // 容量和辅助函数
-totalSlots();                                      // 4311578947360000
-totalSlots("0123456789ABCDEF");                    // 300239975153664
-totalSlots("", 2, 4);                              // 168400
-totalSlots("0123456789ABCDEF", 2, 4);              // 69888
-totalSlots("01", 2, 4);                            // 28
-encode("42", 42);                                  // "JaD3"
-decode("42", "JaD3");                              // 42
-validate("42", "  4R ", true, {}, 2, 4);           // { "4R", 1 }
+totalSlots();                                      // 4311578947360000 (std::int64_t)
+totalSlots(hexAlphabet);                           // 300239975153664 (std::int64_t)
+totalSlots("", 2, 4);                              // 168400 (std::int64_t)
+totalSlots(hexAlphabet, 2, 4);                     // 69888 (std::int64_t)
+totalSlots("01", 2, 4);                            // 28 (std::int64_t)
+encode("42", 42);                                  // "JaD3" (std::string)
+decode("42", "JaD3");                              // 42 (std::int64_t)
+validate("42", "  4R ", true, {}, 2, 4);           // { code: "4R" (std::string), slot: 1 (std::int64_t) } (ValidationResult)
 
 // 错误
 try {
-    Generator bad("42", "aab");                    // invalid_alphabet
+    Generator bad("42", "aab");                    // 抛出 Error
 } catch (const Error& e) {
-    e.code();                                      // "invalid_alphabet"
+    e.code();                                      // "invalid_alphabet" (std::string)
 }
 try {
-    Generator bad("42", "", 5, 3);                 // invalid_length
+    Generator bad("42", "", 5, 3);                 // 抛出 Error
 } catch (const Error& e) {
-    e.code();                                      // "invalid_length"
+    e.code();                                      // "invalid_length" (std::string)
 }
 ```
 
-错误的种子不会被检测出来：另一个种子的格式合法编码会解码为不同的槽位。请按组件上下文
-路由编码，并将种子 + 字母表 + 长度范围与存储的 ID 一起持久化。
+Seed 映射是命名空间绑定，不是经过认证的绑定：另一个 Seed 的格式合法编码在当前 Seed
+下会解码为另一个槽位，格式/checksum 校验不能证明 Seed 来源。请按组件上下文路由编码，
+并将种子 + 字母表 + 长度范围与存储的 ID 一起持久化。若必须拒绝来自其他组件/Seed 的
+编码，请使用可选短生产者签名，并为每个 Seed/组件使用独立的生产者密钥（错误密钥或被篡改
+的 tag 会以 `id_signature_verification_failed` 失败）；checksum 与 Seed 无关，多个 Seed
+共用同一密钥时错误 Seed 的编码仍会验签成功并解码为另一个槽位。此 C++ 封装不提供生产者
+签名 API——请使用 Go API（`Options.Signature`、`SignSlot`/`VerifySignedID`）或 CLI
+（`-producer-key`）。4 位 tag 是轻量级在线检查；离线验证需要至少 128 bit tag 熵
+（base 20 下为 30 位），或使用由可信公钥验证的 Ed25519 签名 Structured Seed 来验证 Seed
+来源。参见[根 README](https://github.com/FachengG/handyid/blob/main/README.zh-CN.md#错误-seed-的编码与如何拒绝)。
 
 ## 完整 API 示例（所有暴露的 C++ 符号）
 
@@ -242,59 +292,60 @@ try {
 
 int main() {
     using namespace handyid;
+    const std::string hexAlphabet = "0123456789ABCDEF";
 
     // 常量（默认值）
     std::cout << kFormatVersion << " " << kMinLength << " " << kMaxLength << " "
               << kBaseAlphabet << " " << kTotalSlots << "\n";
-    // 1 4 12 3457DFHJPRTaefhjnrty 4311578947360000
+    // 1 (int), 4 (int), 12 (int), "3457DFHJPRTaefhjnrty" (std::string_view), 4311578947360000 (long long)
 
     // Generator：seed()、alphabet()、encode/decode/validate/valid
     Generator g("42");
-    std::cout << g.seed() << "\n";            // 42
-    std::cout << g.alphabet() << "\n";        // n7RehD3arPTFt54fyHjJ
-    std::cout << g.encode(1) << "\n";         // y4PR
-    std::cout << g.encode(42) << "\n";        // JaD3
-    std::cout << g.decode("y4PR") << "\n";    // 1
+    std::cout << g.seed() << "\n";            // "42" (std::string)
+    std::cout << g.alphabet() << "\n";        // "n7RehD3arPTFt54fyHjJ" (std::string)
+    std::cout << g.encode(1) << "\n";         // "y4PR" (std::string)
+    std::cout << g.encode(42) << "\n";        // "JaD3" (std::string)
+    std::cout << g.decode("y4PR") << "\n";    // 1 (std::int64_t)
     ValidationResult checked = g.validate("  y4PR\n", true);
-    std::cout << checked.code << " " << checked.slot << "\n"; // y4PR 1
-    std::cout << g.valid("Hae3") << " " << g.valid("579d") << "\n"; // 1 0
+    std::cout << checked.code << " " << checked.slot << "\n"; // "y4PR" (std::string), 1 (std::int64_t)
+    std::cout << g.valid("Hae3") << " " << g.valid("579d") << "\n"; // 1 (bool), 0 (bool)
 
     // 自定义字母表 + 自定义长度
-    Generator custom("42", "0123456789ABCDEF", 2, 4);
-    std::cout << custom.alphabet() << "\n";   // 46213DCBA87590EF
-    std::cout << custom.encode(42) << "\n";   // DC
-    std::cout << custom.decode("DC") << "\n"; // 42
-    std::cout << custom.validate(" EBC ", true).slot << "\n"; // 257
+    Generator custom("42", hexAlphabet, 2, 4);
+    std::cout << custom.alphabet() << "\n";   // "46213DCBA87590EF" (std::string)
+    std::cout << custom.encode(42) << "\n";   // "DC" (std::string)
+    std::cout << custom.decode("DC") << "\n"; // 42 (std::int64_t)
+    std::cout << custom.validate(" EBC ", true).slot << "\n"; // 257 (std::int64_t)
 
     // 自由的一次性辅助函数
-    std::cout << encode("42", 42) << "\n";       // JaD3
-    std::cout << encode("42", 1, "0123456789ABCDEF", 2, 4) << "\n"; // EC
-    std::cout << decode("42", "JaD3") << "\n";   // 42
-    std::cout << decode("42", "EC", "0123456789ABCDEF", 2, 4) << "\n"; // 1
-    std::cout << validate("42", " 4R ", true, "", 2, 4).slot << "\n"; // 1
-    std::cout << valid("42", "Hae3") << "\n";    // 1
-    std::cout << alphabet("42") << "\n";         // n7RehD3arPTFt54fyHjJ
-    std::cout << alphabet("42", "0123456789ABCDEF") << "\n"; // 46213DCBA87590EF
-    std::cout << normalize(" 57DF\n") << "\n";  // 57DF
-    std::cout << validateSeed("42") << " " << validateSeed("   ") << "\n"; // 1 0
-    std::cout << validCode("y4PR") << " " << validCode("579d") << "\n";    // 1 0
+    std::cout << encode("42", 42) << "\n";       // "JaD3" (std::string)
+    std::cout << encode("42", 1, hexAlphabet, 2, 4) << "\n"; // "EC" (std::string)
+    std::cout << decode("42", "JaD3") << "\n";   // 42 (std::int64_t)
+    std::cout << decode("42", "EC", hexAlphabet, 2, 4) << "\n"; // 1 (std::int64_t)
+    std::cout << validate("42", " 4R ", true, "", 2, 4).slot << "\n"; // 1 (std::int64_t)
+    std::cout << valid("42", "Hae3") << "\n";    // 1 (bool)
+    std::cout << alphabet("42") << "\n";         // "n7RehD3arPTFt54fyHjJ" (std::string)
+    std::cout << alphabet("42", hexAlphabet) << "\n"; // "46213DCBA87590EF" (std::string)
+    std::cout << normalize(" 57DF\n") << "\n";  // "57DF" (std::string)
+    std::cout << validateSeed("42") << " " << validateSeed("   ") << "\n"; // 1 (bool), 0 (bool)
+    std::cout << validCode("y4PR") << " " << validCode("579d") << "\n";    // 1 (bool), 0 (bool)
 
     // 容量
-    std::cout << totalSlots() << "\n";                         // 4311578947360000
-    std::cout << totalSlots("0123456789ABCDEF") << "\n";       // 300239975153664
-    std::cout << totalSlots("", 2, 4) << "\n";                 // 168400
-    std::cout << totalSlots("0123456789ABCDEF", 2, 4) << "\n"; // 69888
+    std::cout << totalSlots() << "\n";                         // 4311578947360000 (std::int64_t)
+    std::cout << totalSlots(hexAlphabet) << "\n";              // 300239975153664 (std::int64_t)
+    std::cout << totalSlots("", 2, 4) << "\n";                 // 168400 (std::int64_t)
+    std::cout << totalSlots(hexAlphabet, 2, 4) << "\n";        // 69888 (std::int64_t)
 
     // 错误：status()、code()、what()
     try {
         Generator bad("42", "aab");
     } catch (const Error& e) {
-        std::cout << e.status() << " " << e.code() << "\n"; // -6 invalid_alphabet
+        std::cout << e.status() << " " << e.code() << "\n"; // -6 (int), "invalid_alphabet" (std::string)
     }
     try {
         Generator bad("42", "", 5, 3);
     } catch (const Error& e) {
-        std::cout << e.status() << " " << e.code() << "\n"; // -7 invalid_length
+        std::cout << e.status() << " " << e.code() << "\n"; // -7 (int), "invalid_length" (std::string)
     }
     return 0;
 }

@@ -53,7 +53,9 @@ func ExampleValidator_ValidateInput() {
 func Example_wrongSeed() {
 	// A code from seed A is syntactically valid under seed B, but it does NOT
 	// fail: it silently decodes to a different slot. Route codes by component
-	// prefix/context, or use a dedicated alphabet per component.
+	// prefix/context, use a dedicated alphabet per component, or enable the
+	// optional short producer signature with a distinct key per component if
+	// cross-seed codes must be rejected.
 	seedA := handyid.New("42")
 	seedB := handyid.New("example-seed-b")
 	code, _ := seedA.EncodeSlot(42)

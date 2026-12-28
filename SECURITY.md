@@ -109,11 +109,25 @@ MACs, digital signatures, or secure credential storage.
 
 ### Wrong-seed and cross-seed behavior
 
-Seeds are namespaces, not error-detecting tags. For the same alphabet, every seed
-shuffles the same characters, so a well-formed code from another seed passes format
-validation and decodes to a **different slot** instead of failing. Callers that handle
-multiple seeds must route codes by a stable component prefix or request context before
-decoding.
+Seeds are namespaces, not authenticated bindings. For the same alphabet, every seed
+shuffles the same characters, so a syntactically valid code minted under another seed
+passes format validation and decodes deterministically to a **different slot** rather than
+failing; format and checksum validation alone do not establish seed provenance. Callers
+that handle multiple seeds must route codes by a stable component prefix or request
+context before decoding.
+
+If the application's trust model must reject codes minted for another component/seed,
+enable the optional short producer signature (ID tag) and verify with a **distinct
+producer key per seed/component** (or derive per-component keys from your secret/seed
+material): wrong-key or tampered tags fail with `id_signature_verification_failed`. The
+checksum is seed-independent, and sharing one producer key across seeds still verifies a
+wrong-seed code and decodes it to another slot, so isolate keys per seed/component. The
+default 4-character tag (~17.3 bits at base 20) is a lightweight online check with strict
+attempt limits; safe offline verification needs at least 128 bits of tag entropy (30
+characters at base 20) or Ed25519-signed Structured Seeds verified with a trusted public
+key for seed provenance. The producer signature authenticates the unid under its key and
+is not a substitute for authorization. See [README](README.md#wrong-seed-codes-and-how-to-reject-them)
+and [Optional Features](docs/FEATURES.md#short-producer-signature-id-tag-opt-in-online-verification).
 
 ### Default encoding has no checksum; optional features exist
 
@@ -121,16 +135,19 @@ In the default Basic configuration (all optional features disabled, including
 `cryptographic=true`), the encoding contains no checksum or check digit. Replacing a character with another allowed character produces
 another valid code and a different slot; malformed lengths, invalid characters, and wrong
 case are rejected, but allowed-character transcription errors and cross-seed codes are
-not detected by default decoding. Callers should confirm decoded slots against domain
-records and must not rely on decode errors for tamper detection.
+not rejected by default decoding. Callers should confirm decoded slots against domain
+records and must not rely on decode errors for tamper detection. The optional short
+producer signature (see above) provides a per-component code-provenance check.
 
 Optional features are opt-in and disabled by default: a radix-20 Damm-style checksum
 (optionally enabled alone or as part of `Enhanced`) detects accidental single-character
 substitutions and adjacent transpositions; Readability Optimization restricts output
 space with reversible constrained encoding; Structured Seeds add a 128-bit Master Seed,
 HKDF-SHA-256 derivation, canonical configuration and SHA-256 integrity; optional Ed25519
-signatures provide public-key provenance verification. Checksum does not validate the
-seed, and none of these features is encryption or authentication of real-world identity.
+signatures provide public-key provenance verification; the optional short producer
+signature with a per-component producer key rejects wrong-key or tampered tags. Checksum is
+seed-independent and does not validate the seed, and none of these features is encryption
+or authentication of real-world identity.
 
 ### Human-factors and case sensitivity
 
@@ -151,13 +168,55 @@ misread character; this is usability behavior, not a security control.
   alphabet whose 4..12 slot capacity does not fit in `int64` (base 37 maximum; base 38
   is rejected). Capacity is always computed from the alphabet (`CapacityForAlphabet` /
   `handyid_total_slots_for_alphabet`), never supplied by the caller, and includes
-  explicit overflow guards. The default `TotalSlots` is derived at package initialization from
-  `BaseAlphabet` and the length bounds; the C header deliberately has no
+  explicit overflow guards. The default `TotalSlots` is computed once at package
+  initialization from `BaseAlphabet` and the length bounds; `BasicTotalSlots` is a
+  compile-time `int64` constant equal to `4311578947360000` whose equality with
+  `TotalSlots` is enforced by tests. The C header deliberately has no
   `HANDYID_TOTAL_SLOTS` macro that could drift.
 - `DecodeSlot` uses defensive overflow checks and returns `ErrInvalidCode` rather than
-  wrapping or panicking.
+  wrapping or panicking. Invalid-code failures in decoding and code validation expose a
+  `*CodeError` with non-secret metadata: the failing stage (`Kind`), 1-based byte
+  `Position`, offending
+  `Character` byte, decoded `CharacterRune` (the UTF-8 rune at `Position`, or `0` when
+  unavailable or invalid), configured alphabet, length bounds, and checksum version.
+  Validation stops at the first failure in the order length, character, checksum, then
+  readability; readability violations also fill `Position`/`Character`/`CharacterRune`.
+  Encode-path exhausted errors (`EncodeSlot`, `EncodeSlotBig`, `Encode`,
+  `EncodeWithAlphabet`, `EncodeWithOptions`, `SignSlot`, and `SignSlotBig`) return a `*CodeError` with
+  `Kind` exhausted wrapping `ErrExhausted`; `errors.Is` matches `ErrExhausted` but not
+  `ErrInvalidCode`, while decode-path exhausted errors match both. Legacy error text
+  and sentinel matches are preserved; errors never include seeds, master material,
+  signing keys, or private keys.
 - `Normalize` is linear in caller-supplied input; applications accepting untrusted large
   inputs should bound raw input size before normalization.
+- **Seeds are used verbatim and are not sanitized beyond validation.** Plain and
+  structured seeds are distinct: plain seeds must contain a non-whitespace character and
+  are not trimmed or case-folded (`NormalizeSeed` only exposes `TrimSpace` as a separate
+  helper; `ValidatePlainSeed`/`NewPlainChecked` reject leading/trailing whitespace and
+  structured-shaped values with errors wrapping `ErrSeedWhitespace` or
+  `ErrPlainSeedRequired` and actionable hints; test them with `errors.Is`, and
+  `NewPlainChecked` propagates them unchanged). Structured-shaped seeds (second
+  dot-separated field starting with `HIDSEED`) are parsed as Structured Seeds, not plain
+  seeds (`HIDSEED1ABC` without the dot structure is an ordinary plain seed).
+  `GeneratePlainSeed` / `generate_plain_seed` / `generatePlainSeed` /
+  `seed generate-plain` produce 32 lowercase hex characters from 16 OS-random bytes to
+  randomize a Basic namespace/permutation; the value is not a secret key and cannot
+  enable Cryptographic mode, which requires a high-entropy Structured Seed. Do not log
+  seeds or treat plain seeds as credentials.
+  `ValidateSeed` / `handyid_validate_seed` / `validate_seed` / `validateSeed` is only a
+  usability/parse check: it accepts a non-blank plain seed used verbatim or a valid
+  Structured Seed and rejects blank input or malformed structured-shaped values; it does
+  not trim/fold case, check seed strength, or verify Ed25519 signatures. `InspectSeed`
+  returns `SeedInfo` diagnostic metadata without seed material: `PlainReady` is true
+  exactly when the seed is a valid legacy seed without surrounding whitespace (the
+  recommended predicate before `NewPlainChecked`), while a surrounding-whitespace plain
+  seed reports `Valid=true`, `NeedsTrim=true`, and `PlainReady=false`. `SeedInfo.Valid`
+  and `HasEd25519Signature` report structure and signature-block presence only;
+  `InspectSeed` does **not** verify Ed25519 signatures, so a tampered signed seed can
+  still report `Valid=true` and `HasEd25519Signature=true`. Use
+  `ParseVerifiedStructuredSeed` or `VerifySignature(...).RequireValid()` with a trusted
+  public key for provenance; neither `ValidateSeed` nor `InspectSeed` is a security
+  boundary.
 - The C ABI is stateless, uses caller-provided buffers with explicit length checks, and
   retains no Go pointers across calls. Bindings reject embedded NUL where their string
   types require it.
@@ -189,6 +248,38 @@ capability alerts from package security scanners (for example Socket.dev):
   `fetch`, XHR, or socket APIs). Browsers pass `wasmBytes` loaded by the application's
   own asset pipeline; Node.js reads the bundled WASM with `node:fs/promises`. The
   library itself cannot download code or exfiltrate data.
+- **JavaScript/TypeScript lite validator (`handyid/validate`):** pure synchronous ESM
+  with no WASM or dependencies. It duplicates a frozen subset of the format-v1 contract
+  (the default 20-character alphabet, the checksum v1 table and rules, readability
+  consecutive-repeat semantics aligned with the main binding, and Enhanced defaults/bounds)
+  to validate codes without loading the full core. Exports `ALPHABET`, `CHECKSUM_VERSION`,
+  and length constants `MIN_LENGTH`/`MAX_LENGTH` (4/12),
+  `BASIC_MIN_LENGTH`/`BASIC_MAX_LENGTH` (aliases), and
+  `ENHANCED_MIN_LENGTH`/`ENHANCED_MAX_LENGTH` (4/16). Readability mirrors the main
+  binding: readability is enabled only by `readability: true` (or `enhanced: true`);
+  `maxConsecutiveSame` defaults to 2, 0 selects 2, 1 forbids adjacent repeats, and
+  readability-only sub-options are ignored when readability is disabled; Enhanced fixes
+  checksum v1 plus no adjacent identical characters across the whole final ID at default
+  total 4..16. `validateCode`/`validateEnhancedCode` never trim and throw `TypeError` for
+  non-string codes; the `validate*Normalized` and `valid*Normalized` variants trim
+  surrounding whitespace with `normalizeCode` first (case preserved). All boolean
+  `valid*` functions return `false` for non-string code values and for code-validation
+  failures; configuration/unsupported-option errors still throw. `ValidationError` (and
+  its frozen `.details`) reports `position` as a 1-based byte position, `character` as the
+  offending raw byte, `characterRune` as the decoded Unicode character at that byte
+  (falling back to the raw byte character when the bytes are not valid UTF-8),
+  `minLength`/`maxLength`, and `checksumVersion` for checksum failures. `normalizeCode`
+  uses Go `strings.TrimSpace` semantics (trims U+0085, not U+FEFF), which differs from
+  JavaScript `String.prototype.trim()` (trims U+FEFF, not U+0085). It supports only the
+  default alphabet without custom alphabets, Cryptographic mode, producer signatures,
+  Ed25519/structured-seed parsing, occurrence limits, forbidden patterns, or
+  checksum-boundary checks; unsupported options throw `ValidationError` with code
+  `unsupported_lite_option` (readability-only limits/patterns are checked only when
+  readability is enabled). Its tests compare results with the main WASM binding. The
+  duplicated table/alphabet must stay in sync with the core and tests/golden vectors; any
+  checksum version or format change requires updating the lite copy (or rejecting that
+  version), and it must not be used as a substitute for full verification in
+  security-sensitive paths. It holds no secrets.
 - **Python:** `handyid.py` does not import `platform`, spawn shells, or execute code
   dynamically. OS and architecture detection use `sys.platform`, `os.uname()`, and
   environment fallbacks only, and the native library is loaded through
@@ -222,10 +313,12 @@ is returned.
 This is an **online, rate-limited authenticator**, not a full signature: the tag
 space is bounded by `base^length` (for base 20 and length 4, at most 160,000
 values, about 17.3 bits; 3 characters is about 13.0 bits), cannot be verified
-with only a public key, and is not resistant to offline brute force. The default
-4-character tag is only a lightweight **source/provenance check** for online
-verification; defending against attacks is a separate rate-limiting/banning and
-key-management topic.
+with only a public key, and is not resistant to offline brute force. Use a distinct
+producer key per seed/component: the tag authenticates `unid` under the producer key, not
+the seed, so a key shared across seeds still verifies a wrong-seed code and decodes it to
+another slot. The default 4-character tag is only a lightweight **source/provenance
+check** for online verification; defending against attacks is a separate
+rate-limiting/banning and key-management topic.
 
 Tag entropy is at most `min(256, log2(C)) <= min(256, length * log2(base))`
 bits (`C` is the count of readability-valid suffixes; constraints can reduce it
@@ -237,6 +330,54 @@ Deployments must use a high-entropy shared key (at least 16 bytes, 32
 recommended), reject/ban clients after a small number of failed verification
 attempts (for example 10), and use full Ed25519 or another full signature scheme
 when offline public-key verification is required.
+
+### Ed25519 provenance and trust-anchor storage
+
+- **What a signature proves:** an Ed25519 signature on a Structured Seed proves
+  integrity and provenance *relative to the trusted public key used to verify it*. It
+  detects accidental corruption, truncation, and modifications, and it rejects seeds
+  signed by any other key when the verifier holds the expected public key out-of-band.
+  A valid signature does not encrypt the seed, does not hide its Master Seed, and does
+  not prove real-world identity.
+- **Trust anchor must be obtained independently.** Provision the expected Ed25519 public
+  key through an independent channel — compiled into the application, a separate
+  configuration/trust store, OS keystore, or pinned key directory — and ideally pin the
+  expected Key ID (`ParseVerifiedStructuredSeed(..., expectedKeyID)`) as well as the key.
+  A Key ID or public key embedded alongside the seed is untrusted data and is not
+  authentication.
+- **Same-store replacement threat model:** if the public key (trust anchor) is stored in
+  the same mutable database, file, or record as the Structured Seed and an attacker can
+  replace both, local verification cannot detect substitution: the attacker generates
+  their own keypair and seed, self-signs, and stores both, and verification succeeds
+  against the attacker-supplied key. Signatures protect against corruption and
+  unauthorized modification only when the verifier's public key is anchored outside the
+  attacker-controlled store. When substitution matters, store the trust anchor
+  separately or provision it out-of-band and treat seeds copied from a shared store as
+  untrusted input until verified.
+- **Strict verification helpers:** `ParseAndVerifyStructuredSeed` historically returns
+  `err == nil` for unsigned seeds with an explicit `unsigned` state; callers should
+  check `verification.OK()` / `verification.RequireValid()` or use the strict
+  `ParseVerifiedStructuredSeed(value, publicKey, expectedKeyID...)`, which requires a
+  valid signature (`ErrSignatureNotPresent` for unsigned seeds) and rejects Key ID
+  mismatches (`ErrSignatureKeyIDMismatch`). One or more expected Key IDs match any of
+  them (supporting key rotation); no expected Key ID skips Key ID comparison, while an
+  explicit `""` matches only an empty bound Key ID. A missing trusted key returns
+  `ErrTrustedPublicKeyRequired`, a malformed key `ErrInvalidPublicKey`, and wrong-key or
+  invalid signatures wrap `ErrSignatureVerificationFailed` with verification state and
+  reason detail. Non-structured input to `ParseStructuredSeed` matches both
+  `ErrNotStructuredSeed` and `ErrInvalidStructuredSeed`.
+- **Signed-seed issuance helpers:** `GenerateSignedStructuredSeedWithKey` rejects an
+  empty Key ID with `ErrEmptySignatureKeyID`, while `SignEd25519` still accepts one for
+  backward compatibility (a non-empty Key ID is recommended).
+  `GenerateSignedStructuredSeedString` generates, signs, and encodes a seed with a fresh
+  key pair and clears its temporary private key before returning;
+  `GenerateSignedStructuredSeed` returns caller-owned private key bytes that the caller
+  must clear after use. Neither helper changes ID format or capacity. `InspectSeed` and
+  `ValidateSeed` never verify Ed25519 signatures (see "Input handling").
+- **Seed encoding distinct from producer tags:** the Ed25519 seed signature
+  (`StructuredSeed.HasSignature`/`VerifySignature`) is separate from the optional short
+  producer signature ID tag (`Options.Signature`), which is a symmetric online/rate-
+  limited source check, not a public-key signature.
 
 ### Accepted tradeoffs
 

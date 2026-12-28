@@ -31,6 +31,8 @@ fi
 if command -v node >/dev/null 2>&1; then
   echo "==> javascript wasm"
   node bindings/js/test_handyid.mjs
+  echo "==> javascript lite validator"
+  node bindings/js/test_validate_lite.mjs
   echo "==> wasi wasm cli"
   node bindings/js/test_wasi.mjs
   if command -v npx >/dev/null 2>&1; then

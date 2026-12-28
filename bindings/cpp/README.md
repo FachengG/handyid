@@ -26,7 +26,9 @@ Identifiers frequently pass through human hands: labels, delivery tickets, equip
   people; `0/O`, `1/I/l`, `2/Z`, `6/G`, `8/B`, `9/g`, and case pairs like `K/k` are easy
   to confuse.
 - **Silent interpretation errors.** A mistyped character can still produce a
-  well-formed code that decodes to the wrong slot.
+  well-formed code that decodes to the wrong slot. Enable the optional short producer
+  signature with a distinct producer key per component when cross-component/wrong-seed
+  codes must be rejected.
 - **Offline C++ applications.** Embedded, desktop, and handheld C++ tools cannot always
   query a database to interpret or validate an ID.
 - **Duplicated logic across teams.** Reimplementing ID encoding in C++ and in backend
@@ -48,18 +50,22 @@ Identifiers frequently pass through human hands: labels, delivery tickets, equip
 - **Manual entry:** normalize with trim enabled and call `validate`; catch `handyid::Error`
   and display `what()` (which lists allowed characters) so the operator can fix typos.
 - **Keep seeds per component:** devices, orders, plots, and inspections should use
-  separate stable seeds; wrong-seed codes are not rejected but decode to another slot.
+  separate stable seeds. Seed mapping is namespace-based, not an authenticated binding: a
+  code from another seed decodes to another slot. To reject cross-seed codes, use the
+  optional short producer signature via the Go API or CLI with a distinct key per
+  seed/component (this C++ wrapper has no producer-signature API; see
+  [root README](https://github.com/FachengG/handyid/blob/main/README.md#wrong-seed-codes-and-how-to-reject-them)).
 - **Cross-language consistency:** the same seed and format work in Go, Python,
   JavaScript/TypeScript, Java, C#, C, CLI, and WASI, verified by shared golden vectors.
 
 ```cpp
-// Create: slot 1 with seed "42" -> "y4PR" (print on the label).
+// Create: slot 1 with seed "42" -> "y4PR" (std::string; print on the label).
 handyid::Generator g("42");
 std::string code = g.encode(1);
 
 // Manual entry later: trim, validate, and show the allowed alphabet on errors.
 try {
-    auto checked = g.validate("  y4PR\n", true); // code "y4PR", slot 1
+    auto checked = g.validate("  y4PR\n", true); // code "y4PR" (std::string), slot 1 (std::int64_t)
 } catch (const handyid::Error& error) {
     std::cerr << error.what() << "\n";           // lists allowed characters
 }
@@ -102,13 +108,13 @@ int main() {
     using handyid::Generator;
 
     Generator g("42");
-    std::cout << g.encode(1) << "\n";          // y4PR
-    std::cout << g.decode("y4PR") << "\n";     // 1
-    std::cout << g.alphabet() << "\n";         // n7RehD3arPTFt54fyHjJ
+    std::cout << g.encode(1) << "\n";          // "y4PR" (std::string)
+    std::cout << g.decode("y4PR") << "\n";     // 1 (std::int64_t)
+    std::cout << g.alphabet() << "\n";         // "n7RehD3arPTFt54fyHjJ" (std::string)
 
     handyid::ValidationResult checked = g.validate("  y4PR\n", true);
-    std::cout << checked.code << " " << checked.slot << "\n"; // y4PR 1
-    std::cout << g.valid("Hae3") << "\n";      // 1 (true)
+    std::cout << checked.code << " " << checked.slot << "\n"; // "y4PR" (std::string), 1 (std::int64_t)
+    std::cout << g.valid("Hae3") << "\n";      // 1 (bool)
 }
 ```
 
@@ -130,22 +136,60 @@ int main() {
 
 Enhanced mode: `handyid::encodeWithFeatures(seed, slot, {}, 0, 0, "{\"enhanced\":true}")`.
 
-Cryptographic mode: `handyid::structureSeed(masterHex, "", 0, 0, "{\"cryptographic\":true}")`, then `handyid::seedEncode(structuredSeed, slot)` / `seedDecode`; requires a high-entropy Structured Seed. Example: `handyid::seedEncode(handyid::structureSeed("000102030405060708090a0b0c0d0e0f", "", 0, 0, "{\"cryptographic\":true}"), 1)` returns `"PTPHtneHR3j3"`. With a high-entropy Structured Seed and a sufficiently large domain, Cryptographic mode IDs can be used as opaque token-style identifiers when the application also implements authorization, expiry/revocation, and key rotation.
+Cryptographic mode: `handyid::structureSeed(master, "", 0, 0, "{\"cryptographic\":true}")`, then `handyid::seedEncode(structuredSeed, slot)` / `seedDecode`; requires a high-entropy Structured Seed with a 128-bit master. With the example master in Feature examples below, slot 1 encodes to `"PTPHtneHR3j3"`. With a high-entropy Structured Seed and a sufficiently large domain, Cryptographic mode IDs can be used as opaque token-style identifiers when the application also implements authorization, expiry/revocation, and key rotation.
 
 ### Feature examples
 
 ```cpp
-handyid::FeatureGenerator g("use-a-high-entropy-seed", "", 0, 0, "{\"enhanced\":true}");
-const std::string code = g.encode(1);
-if (g.decode(code) != 1 || !g.valid(code)) {
-    throw std::runtime_error("round-trip failed");
+const std::string checksumJson = "{\"checksum\":{\"enabled\":true,\"version\":1}}";
+const std::string enhancedJson = "{\"enhanced\":true}";
+const std::string longSeed = "use-a-high-entropy-seed";
+const std::string seedMaterial = "0123456789abcdef";
+const std::string master = "000102030405060708090a0b0c0d0e0f";
+const std::string cryptoJson = "{\"cryptographic\":true}";
+
+// Basic: seed "42", slot 1 -> "y4PR" (std::string)
+const std::string basic = handyid::Generator("42").encode(1);
+
+// Checksum, default bounds 4..12 total: slot 1 -> "43Ra" (std::string)
+handyid::FeatureGenerator checksum("42", "", 0, 0, checksumJson);
+const std::string checksumCode = checksum.encode(1);
+
+// Checksum aligned to a 4-char data part (min 5, max 13 total): slot 1 -> "y4PRf" (std::string)
+handyid::FeatureGenerator aligned("42", "", 5, 13, checksumJson);
+const std::string alignedCode = aligned.encode(1);
+if (aligned.decode(alignedCode) != 1) { // decode -> 1 (std::int64_t)
+    throw std::runtime_error("checksum round-trip failed");
 }
+
+// Enhanced (checksum + no adjacent identical characters, 4..16 total):
+// seed "42", slot 1 -> "r4JF" (std::string)
+handyid::FeatureGenerator enhanced("42", "", 0, 0, enhancedJson);
+const std::string enhancedCode = enhanced.encode(1);
+if (enhanced.decode(enhancedCode) != 1 || !enhanced.valid(enhancedCode)) {
+    throw std::runtime_error("enhanced round-trip failed");
+}
+
+// Enhanced with a long seed: slot 1 -> "JD4H" (std::string)
+handyid::FeatureGenerator highEntropy(longSeed, "", 0, 0, enhancedJson);
+const std::string highEntropyCode = highEntropy.encode(1);
+
+// Aligned checksum with the same long seed: slot 1 -> "yttnr" (std::string)
+handyid::FeatureGenerator highEntropyChecksum(longSeed, "", 5, 13, checksumJson);
+const std::string highEntropyChecksumCode = highEntropyChecksum.encode(1);
+
+// Cryptographic mode (FF1/AES-256): slot 1 -> "PTPHtneHR3j3" (std::string)
+const std::string structuredCrypto =
+    handyid::structureSeed(master, "", 0, 0, cryptoJson);
+const std::string cryptoCode = handyid::seedEncode(structuredCrypto, 1);
+
+// Structured Seed + optional Ed25519 signature
 const std::string structured =
-    handyid::structureSeed("0123456789abcdef", "", 0, 0, "{\"enhanced\":true}");
+    handyid::structureSeed(seedMaterial, "", 0, 0, enhancedJson);
 const handyid::Ed25519KeyPair keys = handyid::ed25519Keygen();
 const std::string signed_seed = handyid::seedSign(structured, keys.privateKey, "device-key");
 if (handyid::seedVerifyJson(signed_seed, keys.publicKey).find("\"valid\"") == std::string::npos ||
-    handyid::seedDecode(signed_seed, handyid::seedEncode(signed_seed, 42)) != 42) {
+    handyid::seedDecode(signed_seed, handyid::seedEncode(signed_seed, 42)) != 42) { // 42 (std::int64_t)
     throw std::runtime_error("structured seed or signature failed");
 }
 ```
@@ -159,7 +203,7 @@ The C++ wrapper exposes the following optional features (disabled by default): `
 
 - Constants: `kFormatVersion` (1), `kMinLength` (4), `kMaxLength` (12),
   `kBaseAlphabet` (`"3457DFHJPRTaefhjnrty"`), `kTotalSlots` (`4311578947360000`,
-  compile-time derived).
+  `long long`, compile-time derived).
 - `handyid::Error` — exceptions with `status()`, `code()` (`invalid_seed`,
   `invalid_alphabet`, `invalid_length`, `exhausted`, `invalid_code`, …), `what()`.
 - `handyid::ValidationResult { std::string code; std::int64_t slot; }`.
@@ -180,65 +224,76 @@ limits are handled internally; maximum alphabet output is 94 characters.
 
 ```cpp
 using namespace handyid;
+const std::string hexAlphabet = "0123456789ABCDEF";
 
 // Default formats (seed 42)
 Generator g("42");
-// slot 1 -> "y4PR", slot 42 -> "JaD3", slot 160001 -> "y4hPR"
-// last slot 4311578947360000 -> "TtaTfDy5eejP"
+// slot 1 -> "y4PR" (std::string), slot 42 -> "JaD3" (std::string), slot 160001 -> "y4hPR" (std::string)
+// last slot 4311578947360000 -> "TtaTfDy5eejP" (std::string)
 
 // Custom alphabet
-Generator hex("42", "0123456789ABCDEF");
-hex.alphabet();              // "46213DCBA87590EF"
-hex.encode(1);               // "6E3C"
-hex.encode(42);              // "3137"
-hex.decode("3137");          // 42
-hex.encode(300239975153664); // "C52F865344E6" (last slot)
+Generator hex("42", hexAlphabet);
+hex.alphabet();              // "46213DCBA87590EF" (std::string)
+hex.encode(1);               // "6E3C" (std::string)
+hex.encode(42);              // "3137" (std::string)
+hex.decode("3137");          // 42 (std::int64_t)
+hex.encode(300239975153664); // "C52F865344E6" (std::string) (last slot)
 
 // Binary alphabet
 Generator binary("42", "01");
-binary.encode(42);  // "11111"
-binary.encode(8176); // "010001100001" (last slot)
+binary.encode(42);  // "11111" (std::string)
+binary.encode(8176); // "010001100001" (std::string) (last slot)
 
 // Custom length bounds (default alphabet, 2..4)
 Generator shortGen("42", {}, 2, 4);
-shortGen.encode(1);     // "4R"
-shortGen.encode(42);    // "54"
-shortGen.encode(400);   // "DP"   (last 2-char slot)
-shortGen.encode(401);   // "43R"  (first 3-char slot)
-shortGen.encode(168400); // "fDjP" (last slot)
+shortGen.encode(1);     // "4R" (std::string)
+shortGen.encode(42);    // "54" (std::string)
+shortGen.encode(400);   // "DP" (std::string)   (last 2-char slot)
+shortGen.encode(401);   // "43R" (std::string)  (first 3-char slot)
+shortGen.encode(168400); // "fDjP" (std::string) (last slot)
 
 // Custom alphabet + custom lengths
-Generator hexShort("42", "0123456789ABCDEF", 2, 4);
-hexShort.encode(42);   // "DC"
-hexShort.encode(257);  // "EBC"
-hexShort.encode(69888); // "86E6"
+Generator hexShort("42", hexAlphabet, 2, 4);
+hexShort.encode(42);   // "DC" (std::string)
+hexShort.encode(257);  // "EBC" (std::string)
+hexShort.encode(69888); // "86E6" (std::string)
 
 // Capacities and helper functions
-totalSlots();                                      // 4311578947360000
-totalSlots("0123456789ABCDEF");                    // 300239975153664
-totalSlots("", 2, 4);                              // 168400
-totalSlots("0123456789ABCDEF", 2, 4);              // 69888
-totalSlots("01", 2, 4);                            // 28
-encode("42", 42);                                  // "JaD3"
-decode("42", "JaD3");                              // 42
-validate("42", "  4R ", true, {}, 2, 4);           // { "4R", 1 }
+totalSlots();                                      // 4311578947360000 (std::int64_t)
+totalSlots(hexAlphabet);                           // 300239975153664 (std::int64_t)
+totalSlots("", 2, 4);                              // 168400 (std::int64_t)
+totalSlots(hexAlphabet, 2, 4);                     // 69888 (std::int64_t)
+totalSlots("01", 2, 4);                            // 28 (std::int64_t)
+encode("42", 42);                                  // "JaD3" (std::string)
+decode("42", "JaD3");                              // 42 (std::int64_t)
+validate("42", "  4R ", true, {}, 2, 4);           // { code: "4R" (std::string), slot: 1 (std::int64_t) } (ValidationResult)
 
 // Errors
 try {
-    Generator bad("42", "aab");                    // invalid_alphabet
+    Generator bad("42", "aab");                    // throws Error
 } catch (const Error& e) {
-    e.code();                                      // "invalid_alphabet"
+    e.code();                                      // "invalid_alphabet" (std::string)
 }
 try {
-    Generator bad("42", "", 5, 3);                 // invalid_length
+    Generator bad("42", "", 5, 3);                 // throws Error
 } catch (const Error& e) {
-    e.code();                                      // "invalid_length"
+    e.code();                                      // "invalid_length" (std::string)
 }
 ```
 
-A wrong seed is not detected: a well-formed code from another seed decodes to a different
-slot. Route codes by component context and persist seed + alphabet + length bounds with
-stored IDs.
+Seed mapping is namespace-based, not an authenticated binding: a well-formed code from
+another seed decodes to a different slot under the current seed, and format/checksum
+validation does not establish seed provenance. Route codes by component context and persist
+seed + alphabet + length bounds with stored IDs. If you must reject codes from another
+component/seed, use the optional short producer signature with a distinct producer key per
+seed/component (wrong-key or tampered tags fail with `id_signature_verification_failed`);
+the checksum is seed-independent, and sharing one key across seeds still verifies a
+wrong-seed code and decodes it to another slot. This C++ wrapper does not expose the
+producer-signature API—use the Go API (`Options.Signature`, `SignSlot`/`VerifySignedID`)
+or CLI (`-producer-key`). A 4-character tag is a lightweight online check; offline
+verification needs at least 128 bits of tag entropy (30 characters at base 20) or
+Ed25519-signed Structured Seeds with a trusted public key for seed provenance. See
+[root README](https://github.com/FachengG/handyid/blob/main/README.md#wrong-seed-codes-and-how-to-reject-them).
 
 ## Complete API examples (every exposed C++ symbol)
 
@@ -248,59 +303,60 @@ stored IDs.
 
 int main() {
     using namespace handyid;
+    const std::string hexAlphabet = "0123456789ABCDEF";
 
     // Constants (defaults)
     std::cout << kFormatVersion << " " << kMinLength << " " << kMaxLength << " "
               << kBaseAlphabet << " " << kTotalSlots << "\n";
-    // 1 4 12 3457DFHJPRTaefhjnrty 4311578947360000
+    // 1 (int), 4 (int), 12 (int), "3457DFHJPRTaefhjnrty" (std::string_view), 4311578947360000 (long long)
 
     // Generator: seed(), alphabet(), encode/decode/validate/valid
     Generator g("42");
-    std::cout << g.seed() << "\n";            // 42
-    std::cout << g.alphabet() << "\n";        // n7RehD3arPTFt54fyHjJ
-    std::cout << g.encode(1) << "\n";         // y4PR
-    std::cout << g.encode(42) << "\n";        // JaD3
-    std::cout << g.decode("y4PR") << "\n";    // 1
+    std::cout << g.seed() << "\n";            // "42" (std::string)
+    std::cout << g.alphabet() << "\n";        // "n7RehD3arPTFt54fyHjJ" (std::string)
+    std::cout << g.encode(1) << "\n";         // "y4PR" (std::string)
+    std::cout << g.encode(42) << "\n";        // "JaD3" (std::string)
+    std::cout << g.decode("y4PR") << "\n";    // 1 (std::int64_t)
     ValidationResult checked = g.validate("  y4PR\n", true);
-    std::cout << checked.code << " " << checked.slot << "\n"; // y4PR 1
-    std::cout << g.valid("Hae3") << " " << g.valid("579d") << "\n"; // 1 0
+    std::cout << checked.code << " " << checked.slot << "\n"; // "y4PR" (std::string), 1 (std::int64_t)
+    std::cout << g.valid("Hae3") << " " << g.valid("579d") << "\n"; // 1 (bool), 0 (bool)
 
     // Custom alphabet + custom lengths
-    Generator custom("42", "0123456789ABCDEF", 2, 4);
-    std::cout << custom.alphabet() << "\n";   // 46213DCBA87590EF
-    std::cout << custom.encode(42) << "\n";   // DC
-    std::cout << custom.decode("DC") << "\n"; // 42
-    std::cout << custom.validate(" EBC ", true).slot << "\n"; // 257
+    Generator custom("42", hexAlphabet, 2, 4);
+    std::cout << custom.alphabet() << "\n";   // "46213DCBA87590EF" (std::string)
+    std::cout << custom.encode(42) << "\n";   // "DC" (std::string)
+    std::cout << custom.decode("DC") << "\n"; // 42 (std::int64_t)
+    std::cout << custom.validate(" EBC ", true).slot << "\n"; // 257 (std::int64_t)
 
     // Free one-shot helpers
-    std::cout << encode("42", 42) << "\n";       // JaD3
-    std::cout << encode("42", 1, "0123456789ABCDEF", 2, 4) << "\n"; // EC
-    std::cout << decode("42", "JaD3") << "\n";   // 42
-    std::cout << decode("42", "EC", "0123456789ABCDEF", 2, 4) << "\n"; // 1
-    std::cout << validate("42", " 4R ", true, "", 2, 4).slot << "\n"; // 1
-    std::cout << valid("42", "Hae3") << "\n";    // 1
-    std::cout << alphabet("42") << "\n";         // n7RehD3arPTFt54fyHjJ
-    std::cout << alphabet("42", "0123456789ABCDEF") << "\n"; // 46213DCBA87590EF
-    std::cout << normalize(" 57DF\n") << "\n";  // 57DF
-    std::cout << validateSeed("42") << " " << validateSeed("   ") << "\n"; // 1 0
-    std::cout << validCode("y4PR") << " " << validCode("579d") << "\n";    // 1 0
+    std::cout << encode("42", 42) << "\n";       // "JaD3" (std::string)
+    std::cout << encode("42", 1, hexAlphabet, 2, 4) << "\n"; // "EC" (std::string)
+    std::cout << decode("42", "JaD3") << "\n";   // 42 (std::int64_t)
+    std::cout << decode("42", "EC", hexAlphabet, 2, 4) << "\n"; // 1 (std::int64_t)
+    std::cout << validate("42", " 4R ", true, "", 2, 4).slot << "\n"; // 1 (std::int64_t)
+    std::cout << valid("42", "Hae3") << "\n";    // 1 (bool)
+    std::cout << alphabet("42") << "\n";         // "n7RehD3arPTFt54fyHjJ" (std::string)
+    std::cout << alphabet("42", hexAlphabet) << "\n"; // "46213DCBA87590EF" (std::string)
+    std::cout << normalize(" 57DF\n") << "\n";  // "57DF" (std::string)
+    std::cout << validateSeed("42") << " " << validateSeed("   ") << "\n"; // 1 (bool), 0 (bool)
+    std::cout << validCode("y4PR") << " " << validCode("579d") << "\n";    // 1 (bool), 0 (bool)
 
     // Capacities
-    std::cout << totalSlots() << "\n";                         // 4311578947360000
-    std::cout << totalSlots("0123456789ABCDEF") << "\n";       // 300239975153664
-    std::cout << totalSlots("", 2, 4) << "\n";                 // 168400
-    std::cout << totalSlots("0123456789ABCDEF", 2, 4) << "\n"; // 69888
+    std::cout << totalSlots() << "\n";                         // 4311578947360000 (std::int64_t)
+    std::cout << totalSlots(hexAlphabet) << "\n";              // 300239975153664 (std::int64_t)
+    std::cout << totalSlots("", 2, 4) << "\n";                 // 168400 (std::int64_t)
+    std::cout << totalSlots(hexAlphabet, 2, 4) << "\n";        // 69888 (std::int64_t)
 
     // Error: status(), code(), what()
     try {
         Generator bad("42", "aab");
     } catch (const Error& e) {
-        std::cout << e.status() << " " << e.code() << "\n"; // -6 invalid_alphabet
+        std::cout << e.status() << " " << e.code() << "\n"; // -6 (int), "invalid_alphabet" (std::string)
     }
     try {
         Generator bad("42", "", 5, 3);
     } catch (const Error& e) {
-        std::cout << e.status() << " " << e.code() << "\n"; // -7 invalid_length
+        std::cout << e.status() << " " << e.code() << "\n"; // -7 (int), "invalid_length" (std::string)
     }
     return 0;
 }

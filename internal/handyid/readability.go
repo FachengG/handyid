@@ -396,9 +396,45 @@ func (p *readabilityPlan) countCompressed(rem, lastCap, runLen int, hist string)
 	return result
 }
 
+// readabilityViolationError carries structured details for a readability rule
+// violation while preserving the legacy Error() text and the
+// ErrReadabilityViolation sentinel chain. Position is the 1-based byte
+// position of the offending character and Character is the offending byte.
+type readabilityViolationError struct {
+	Position  int
+	Character byte
+	cause     error
+}
+
+func (e *readabilityViolationError) Error() string { return e.cause.Error() }
+
+func (e *readabilityViolationError) Unwrap() error { return e.cause }
+
+func newReadabilityViolation(position int, character byte, format string, args ...interface{}) error {
+	return &readabilityViolationError{
+		Position:  position,
+		Character: character,
+		cause:     fmt.Errorf(format, args...),
+	}
+}
+
+// readabilityViolationDetails extracts the structured position and character
+// carried by a readability violation, if present.
+func readabilityViolationDetails(err error) (position int, character byte, ok bool) {
+	var violation *readabilityViolationError
+	if errors.As(err, &violation) {
+		return violation.Position, violation.Character, true
+	}
+	return 0, 0, false
+}
+
 // checkWholeIDString verifies an entire generated ID string against every
 // configured readability rule using the caller's original limits. This covers
-// data, checksum, and any appended signature/tag characters.
+// data, checksum, and any appended signature/tag characters. Violations carry
+// the 1-based byte position and offending byte; Position is the position of
+// the repeated character for consecutive-repeat violations, the offending
+// occurrence for max-occurrence violations, and the end position for
+// forbidden patterns.
 func (p *readabilityPlan) checkWholeIDString(code string) error {
 	if p == nil {
 		return nil
@@ -413,15 +449,18 @@ func (p *readabilityPlan) checkWholeIDString(code string) error {
 		ch := code[i]
 		raw := int(p.rawIndex[ch])
 		if raw < 0 {
-			return fmt.Errorf("%w: character %q is outside the alphabet", ErrReadabilityViolation, ch)
+			return newReadabilityViolation(i+1, ch,
+				"%w: character %q is outside the alphabet", ErrReadabilityViolation, ch)
 		}
 		if maxOccurrences > 0 && int(counts[raw]) >= maxOccurrences {
-			return fmt.Errorf("%w: character %q exceeds maximum occurrences %d",
+			return newReadabilityViolation(i+1, ch,
+				"%w: character %q exceeds maximum occurrences %d",
 				ErrReadabilityViolation, ch, maxOccurrences)
 		}
 		if lastRaw == raw {
 			if runLen >= maxConsecutive {
-				return fmt.Errorf("%w: character %q repeats more than %d times consecutively",
+				return newReadabilityViolation(i+1, ch,
+					"%w: character %q repeats more than %d times consecutively",
 					ErrReadabilityViolation, ch, maxConsecutive)
 			}
 			runLen++
@@ -432,7 +471,8 @@ func (p *readabilityPlan) checkWholeIDString(code string) error {
 		if p.ac != nil {
 			acState = p.ac.next[acState][raw]
 			if p.ac.terminal[acState] {
-				return fmt.Errorf("%w: forbidden pattern detected ending at position %d",
+				return newReadabilityViolation(i+1, ch,
+					"%w: forbidden pattern detected ending at position %d",
 					ErrReadabilityViolation, i+1)
 			}
 		}
@@ -584,7 +624,7 @@ func (p *readabilityPlan) rank(data []byte, width int, shuffled string) (*big.In
 			count, next, ok := p.candidateCount(width, pos, st, raw)
 			if ch == target {
 				if !ok {
-					return nil, ErrReadabilityViolation
+					return nil, newReadabilityViolation(pos+1, target, "%w", ErrReadabilityViolation)
 				}
 				st = next
 				found = true
@@ -595,11 +635,15 @@ func (p *readabilityPlan) rank(data []byte, width int, shuffled string) (*big.In
 			}
 		}
 		if !found {
-			return nil, ErrReadabilityViolation
+			return nil, newReadabilityViolation(pos+1, target, "%w", ErrReadabilityViolation)
 		}
 	}
 	if rank.Cmp(p.widthCounts[width]) >= 0 {
-		return nil, ErrReadabilityViolation
+		var last byte
+		if len(data) > 0 {
+			last = data[len(data)-1]
+		}
+		return nil, newReadabilityViolation(width, last, "%w", ErrReadabilityViolation)
 	}
 	return rank, nil
 }

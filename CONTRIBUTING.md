@@ -130,15 +130,27 @@ These rules protect persisted identifiers and cross-language compatibility.
   by one length-range computation, and custom capacity is computed from the alphabet;
   never hardcode a separate total, add per-width constants, or add a C
   `HANDYID_TOTAL_SLOTS` macro.
+- `testdata/format_v1_feature_vectors.json` freezes the Enhanced feature contract:
+  fixed-seed Enhanced slot/code vectors (including segment boundaries such as
+  `6840`/`6841`, `137161`/`137162`, and the last Enhanced 4..16 slot), Enhanced
+  per-width capacities, and Basic/checksum/Enhanced validation cases with error kinds.
+  It is the feature-vector companion to the Basic vectors.
 - **Never regenerate v1 vectors without a new `FormatVersion`.** Do not edit existing v1
-  slot/code pairs, alphabets, constants, or seeds to make a test pass. Fix the
-  implementation instead.
+  slot/code pairs, alphabets, constants, capacities, validation cases, or seeds to make
+  a test pass. Fix the implementation instead. Feature-vector regen must be an
+  intentional, reviewed change limited to adding coverage or accompanying a new format
+  version; existing frozen expectations must not be rewritten in place.
 - Add new vectors only when extending coverage, and keep seeds neutral
-  (`handyid-example-a/b/c`, `handyid-format-v1-vector-seed`) or clearly synthetic.
+  (`handyid-example-a/b/c`, `handyid-format-v1-vector-seed`, `42`,
+  `handyid-example-a`, `ai18n`) or clearly synthetic.
 - If a new format version is introduced, add new vectors under a versioned name; do not
-  remove or rewrite the v1 file.
-- Update all binding tests when adding vectors so Go, Python, JavaScript, Java, C#, and
-  C++ verify the same contract.
+  remove or rewrite the v1 files.
+- `testdata/format_v1_feature_vectors.json` is consumed by the Go tests
+  (`tests/feature_vectors_test.go`). The JS lite validator (`bindings/js/handyid-validate.mjs`)
+  duplicates the frozen checksum v1 table and validation semantics and its tests compare
+  against the main WASM binding; other bindings may optionally consume the published file
+  but are not required to load it. Do not claim that every binding consumes the file.
+  Keep the lite table/semantics in sync if the checksum version or format changes.
 
 ### Seeds and custom alphabets
 
@@ -167,13 +179,84 @@ These rules protect persisted identifiers and cross-language compatibility.
   segment boundaries, and custom alphabets. `TotalSlots` must stay derived from
   `BaseAlphabet` and the length bounds by a length-range loop (which also supports future
   bounds such as `min=6`, `max=18` without rewriting per-width constants) rather than a
-  hand-maintained literal.
+  hand-maintained literal. `BasicTotalSlots` must stay a compile-time `int64` constant
+  equal to `4311578947360000` and equal to `TotalSlots` (tests enforce equality); do not
+  turn it into a variable. `BasicMinLength`/`BasicMaxLength` and
+  `EnhancedMinLength`/`EnhancedMaxLength` remain compile-time constants.
 - Keep `DecodeSlot` and capacity validation overflow-safe for all admitted bases; test
   base 37 acceptance and base 38 rejection.
+- Preserve error compatibility when adding structured errors: `CodeError` must keep
+  legacy error text and `errors.Is` sentinel matches (`ErrInvalidCode`,
+  `ErrInvalidLength`, `ErrInvalidCharacter`, `ErrChecksumMismatch`,
+  `ErrReadabilityViolation`, `ErrExhausted`) working while exposing additional context
+  through `errors.As`. Validation runs in the order length, character, checksum (when
+  enabled), then readability (when enabled), stopping at the first failure; Basic format
+  v1 checks length then character. `Position` is a 1-based byte position, `Character` is
+  the offending byte, and `CharacterRune` is the decoded UTF-8 rune at that position
+  (`0` when not applicable or invalid UTF-8); readability violations also fill
+  `Position`/`Character`/`CharacterRune`. Encode-path exhausted errors (`EncodeSlot`,
+  `EncodeSlotBig`, `Encode`, `EncodeWithAlphabet`, `EncodeWithOptions`, `SignSlot`, `SignSlotBig`) must return a
+  `*CodeError` with Kind `exhausted` wrapping `ErrExhausted`, matching `ErrExhausted`
+  and not `ErrInvalidCode`; decode-path exhausted errors keep matching both. Test every
+  field and sentinel contract.
+- Keep validation helper trimming explicit: `ValidateCode`, `ValidateEnhancedCode`,
+  `ValidCode`, and `ValidEnhancedCode` do not trim surrounding whitespace;
+  `ValidateCodeNormalized`, `ValidateEnhancedCodeNormalized`, `ValidCodeNormalized`, and
+  `ValidEnhancedCodeNormalized` trim via `Normalize` first (case preserved). `ValidateCode`
+  and `ValidateEnhancedCode` follow the same length -> character -> checksum ->
+  readability order and return `*CodeError` with `CharacterRune` and readability
+  positions. `EnhancedOptions()` returns a profile marker (`Enhanced=true`, nil
+  checksum/readability subfields) that option resolution expands; do not mutate it in
+  place.
+- Keep width/capacity helpers consistent: width segments are configured total ID lengths
+  (including checksum, excluding the producer signature tag), segment `FirstSlot`/`LastSlot`
+  are nil in Cryptographic mode (sequential slot order is unavailable), and capacity
+  overflow is handled explicitly without truncation. `WidthSegment.CapacityInt64`,
+  `FirstSlotInt64`, and `LastSlotInt64` are nil-safe (returning `(0, false)` for nil or
+  out-of-int64 values); `Generator.WidthRange` returns `ok=false` for a nil receiver,
+  out-of-range width, Cryptographic mode, or int64 overflow; `CapacityAtWidthInt64`
+  returns an error wrapping `ErrCapacityOverflow` above int64 and `ErrInvalidLength` for
+  out-of-range widths; `Generator.SlotWidthBig` handles slots above `math.MaxInt64`.
+  Document that `WidthSegments` recomputes fresh `big.Int` values on each call (cache on
+  hot paths), that `Format.TotalSlots`/`Generator.TotalSlots` return `0` when capacity
+  exceeds int64 (use `TotalSlotsText`/`TotalSlotsBig`/`TotalSlotsOverflowsInt64`/
+  `MaxInt64Slot`/`SlotFitsInt64`), and that `EnhancedOptions()` is a profile marker with
+  nil subfields that must not be mutated in place.
+- Seed helpers must keep plain and structured seeds distinct: plain seeds are used
+  verbatim (no trimming or case folding), are not secret keys, and never enable
+  Cryptographic mode; structured-shaped values require Structured Seed parsing.
+  `ValidatePlainSeed`/`NewPlainChecked` errors wrap `ErrSeedWhitespace`/
+  `ErrPlainSeedRequired` with actionable hints (callers use `errors.Is`);
+  `NewPlainChecked` propagates hints unchanged. `SeedInfo.PlainReady` is true exactly for
+  a valid legacy seed without surrounding whitespace; a surrounding-whitespace plain seed
+  reports `Valid=true, NeedsTrim=true, PlainReady=false`. Feature/capacity fields
+  (`Checksum`, `Readability`, `Enhanced`, `TotalSlots`, `TotalSlotsText`,
+  `TotalSlotsOverflowsInt64`) are zero for invalid/malformed inputs. `InspectSeed` is
+  diagnostic only and never verifies Ed25519 signatures:
+  `Valid=true` and `HasEd25519Signature=true` do not prove provenance (a tampered signed
+  seed still reports both); document `ParseVerifiedStructuredSeed` and
+  `VerifySignature(...).RequireValid()` as the provenance APIs.
+- Structured Seed helpers must preserve sentinel compatibility: `OptionsConflictError`
+  wraps `ErrStructuredSeedOptionsConflict`, exposes `SeedProfile`, `OptionsProfile`, and
+  deterministic `Differences`, and `DiffOptions` matches `MatchesOptions`/
+  `ValidateOptions`. `ParseVerifiedStructuredSeed` accepts one or more expected Key IDs
+  as any-of (key rotation); no expected Key ID skips the Key ID check, and explicit `""`
+  matches only an empty bound Key ID. Errors preserve sentinels
+  (`ErrSignatureNotPresent`, `ErrTrustedPublicKeyRequired`, `ErrInvalidPublicKey`,
+  `ErrSignatureVerificationFailed`, `ErrSignatureKeyIDMismatch`); wrong-key and
+  invalid-signature errors include verification state/reason detail.
+  `GenerateSignedStructuredSeedWithKey` rejects an empty Key ID with
+  `ErrEmptySignatureKeyID` while `SignEd25519` keeps its compatibility behavior;
+  non-structured `ParseStructuredSeed` input matches both `ErrNotStructuredSeed` and
+  `ErrInvalidStructuredSeed`. `GenerateSignedStructuredSeedString` clears its temporary
+  private key; document that callers of `GenerateSignedStructuredSeed` must clear the
+  returned private key.
 - Document the known tradeoffs honestly in `DESIGN.md` when behavior is intentionally
-  limited (wrong seed not detected, checksum optional and not authentication, modulo
-  bias, security properties that depend on `cryptographic=true`, cryptographic mode
-  performance/domain limits and review status).
+  limited (seed mapping is namespace-based so cross-seed codes are not rejected by
+  default; optional short producer signatures with per-component keys provide that check;
+  checksum optional and not authentication; modulo bias; security properties that depend
+  on `cryptographic=true`; cryptographic mode performance/domain limits and review
+  status).
 - Maintain immutable, concurrency-safe objects and bounded work per call.
 
 ## Documentation parity
@@ -189,9 +272,119 @@ documentation in the same pull request:
 
 Rules for docs:
 
-- All examples use seed `"42"` with the current outputs: alphabet
+- **New APIs and features:** every user-visible API, flag, subcommand, error type, or
+  feature-vector change must be implemented with tests and documented in the same pull
+  request. Update the relevant API summaries, optional-feature lists, complete examples,
+  CHANGELOG, and cross-language docs where the API exists; never document or invent an API
+  for a binding that does not expose it. State the format-v1 stability promise (frozen
+  defaults, vectors, and persisted formats; new format versions only with a migration path)
+  wherever behavior/versions are described.
+- **New conventions:** document capacity/width semantics (total configured length includes
+  checksum, excludes producer signature tag; `TotalSlots` is `0` on int64 overflow), seed
+  classification (plain vs structured, `SeedInfo.PlainReady`/`Valid`/`NeedsTrim`
+  semantics, validation rules, plain seed is not a secret, `InspectSeed` does not verify
+  Ed25519 signatures), structured error compatibility (`CodeError` validation order,
+  `Character`/`CharacterRune`, encode-vs-decode exhausted sentinel matching, `errors.As`
+  while preserving legacy messages/sentinels), normalized validation helpers and their
+  trimming behavior, structured-seed option/signature helpers, and trust-anchor
+  requirements for Ed25519 verification.
+- **Seed validation/parse documentation:** describe `ValidateSeed` /
+  `handyid_validate_seed` / `validate_seed` / `validateSeed` accurately: it returns true
+  for a non-blank plain seed used verbatim or a valid Structured Seed, and false for blank
+  input or malformed structured-shaped values. Never describe it as whitespace-only
+  validation. Distinguish `IsStructuredSeed` (shape predicate), `ParseSeed`
+  (classify/parse), `InspectSeed`/`SeedInfo` (diagnostic classification, `PlainReady`,
+  `Checksum`/`Readability`/`Enhanced`, exact `TotalSlots*`, and no seed material),
+  `ValidatePlainSeed`/`NewPlainChecked` (plain-only strict with hint-wrapped
+  `ErrSeedWhitespace`/`ErrPlainSeedRequired`; exposed in Go only),
+  `ParseVerifiedStructuredSeed` (strict Ed25519 verification; one-or-more expected Key
+  IDs are any-of, no expected ID skips the check, explicit `""` matches only an empty
+  bound ID), and note that bindings such as Python/JS do not expose a separate plain-only
+  strict validator. Seed validation and inspection are usability/parse checks, not a
+  security boundary: they do not trim/case-fold, check seed strength, or verify Ed25519
+  signatures (`InspectSeed` reports `Valid=true`/`HasEd25519Signature=true` for a
+  tampered signed seed because the block is present).
+- **JS lite validator semantics:** document `handyid/validate` as a pure synchronous
+  default-alphabet format-v1 subset: Basic, checksum v1, readability consecutive-repeat
+  rule (`readability: true` with `maxConsecutiveSame`, default 2, 0 selects 2, 1 forbids
+  adjacent repeats; readability-only sub-options are ignored while readability is
+  disabled, matching the main binding), Enhanced (checksum v1 + no adjacent identical
+  characters across the whole final ID, default total 4..16), and custom min/max bounds.
+  Document its exported constants (`ALPHABET`, `CHECKSUM_VERSION`, `MIN_LENGTH`,
+  `MAX_LENGTH`, `BASIC_MIN_LENGTH`, `BASIC_MAX_LENGTH`, `ENHANCED_MIN_LENGTH`,
+  `ENHANCED_MAX_LENGTH`), strict `validate*` functions (no implicit trim; `TypeError` for
+  non-string codes), `validate*Normalized`/`valid*Normalized` (trim via `normalizeCode`,
+  case preserved), and that all boolean `valid*` functions return `false` for non-string
+  codes and code-validation failures while configuration/unsupported-option errors still
+  throw `ValidationError` (`unsupported_lite_option` for custom alphabets, cryptographic
+  mode, producer signatures, and readability-enabled occurrence limits/forbidden
+  patterns/boundary checks). Document `ValidationError` fields (frozen `.details` too):
+  1-based byte `position`, raw-byte `character`, `characterRune` (decoded Unicode
+  character at that position, falling back to the raw byte character for invalid UTF-8),
+  `minLength`/`maxLength`, and `checksumVersion` for checksum failures. `normalizeCode`
+  trims surrounding Unicode whitespace preserving case using Go `strings.TrimSpace`
+  semantics (trims U+0085, not U+FEFF), which differs from JS `String.prototype.trim()`
+  (trims U+FEFF, not U+0085); call out this migration difference. Keep its result shape
+  and readability/Enhanced semantics aligned with the main binding, and never advertise
+  it for unsupported features.
+- **Code comments, docs, and migration notes:** update GoDoc and code comments in the same
+  change as behavior so comments, README/DESIGN/API docs, binding docs, and examples stay
+  aligned (including faithful zh-CN parity, not translated mismatches). When behavior
+  changes, include migration notes with exact old/new behavior and replacement APIs, for
+  example `NewChecked` (verbatim seed) to `NewPlainChecked` (rejects surrounding
+  whitespace with `ErrSeedWhitespace`/`NormalizeSeed` hint), `ValidateEnhancedCode`/
+  `ValidEnhancedCode` (no trim) to their normalized variants, `InspectSeed.PlainReady`
+  instead of `Valid` for `NewPlainChecked`, JS `normalizeCode` trim semantics versus
+  `trim()`, and encode exhausted errors (`errors.Is(err, ErrExhausted)` and not
+  `ErrInvalidCode`). Use `errors.Is` in examples and migration notes rather than direct
+  error comparison.
+- All examples use seed `"42"` with the current verified outputs: alphabet
   `n7RehD3arPTFt54fyHjJ`, slot 1 `y4PR`, slot 2 `Hae3`, slot 3 `hr4t`, slot 42 `JaD3`,
-  last slot `TtaTfDy5eejP`.
+  slot 160000 (last 4-char segment) `fDjP`, slot 160001 (first 5-char segment) `y4hPR`,
+  last slot `TtaTfDy5eejP`. Feature outputs: checksum default bounds slot 1 `43Ra`;
+  checksum aligned (`MinLength=5, MaxLength=13`) slot 1 `y4PRf`; Enhanced slot 1 `r4JF`;
+  readability `max_consecutive_same=1` slot 1 `3FfH`. The synthetic seed
+  `"use-a-high-entropy-seed"` may also be used when illustrating seed choice (basic
+  `yttn`, Enhanced `JD4H`, checksum aligned `yttnr`). Under seed `43`, slot 1 is `JhfD`
+  and `y4PR` decodes to `48746`; `57DF` under seed `42` decodes to `138194`.
+- Use short, real generated IDs in examples. Cover the basic ID, checksum (`y4PRf`),
+  Enhanced (`r4JF`), and short producer signature layouts with their decomposition:
+  signature-only `y4PRT3TD` (`y4PR` + tag `T3TD`), checksum + signature
+  `after_checksum` `y4PRfT3TD` (`y4PR` + `f` + `T3TD`), `before_checksum` `y4PRT3TDf`
+  (`y4PR` + `T3TD` + `f`), default-checksum layouts `43RaTRhr` / `43RTRhra`, and
+  Enhanced + signature `r4JFHnh3`. Signature examples use seed `"42"`, slot `1`, and
+  the shared demo producer key bytes `0x00..0x0f` (base64url
+  `AAECAwQFBgcICQoLDA0ODw`); CLI examples must pass the base64url form with
+  `-producer-key` (the CLI tries base64url before hex).
+- Every example output must be genuinely generated by the current implementation with
+  the exact seed, options, alphabet/lengths, and producer key shown; never hand-write an
+  ID or copy an output from different settings.
+- In JavaScript/TypeScript docs, program-output comments/examples may show the actual
+  BigInt `n` suffix (for example `// 4311578947360000n (bigint)`); readers know BigInt
+  and no separate explanation is required. However, prose, explanations, tables, and
+  headings must use plain decimal values without `n` (for example `4311578947360000`):
+  `n` is JS BigInt literal/console display syntax, not part of an ID or a human-facing
+  number. Keep output type annotations and long-literal extraction rules.
+- When a code example annotates output types, annotate EVERY output in that block
+  consistently (for example JS `// "y4PR" (string)`, `// 1 (bigint)`; Python
+  `# "y4PR" (str)`, `# 1 (int)`; Go `// "y4PR" (string)`, `// 1 (int64)`; Java
+  `// "y4PR" (String)`, `// 1 (long)`; C# `// "y4PR" (string)`, `// 1 (long)`; C++
+  `// "y4PR" (std::string)`, `// 1 (std::int64_t)`). Do not mix annotated and
+  unannotated outputs in the same block.
+- Extract long literals (master seeds, long alphabets, producer keys) into a clearly
+  named variable on its own line before calling the API (for example
+  `master = "000102030405060708090a0b0c0d0e0f"` then `structure_seed(master, ...)`).
+  Short seed `"42"` may stay inline.
+- Document that a Structured Seed embeds its feature/alphabet/length configuration:
+  CLI examples using `-structured-seed` (or a structured-shaped `-seed`) must not repeat
+  `-seed`, `-alphabet`, `-min-length`, `-max-length`, `-checksum`,
+  `-checksum-version`, `-enhanced`, `-cryptographic`, `-readability`,
+  `-max-consecutive-same`, `-max-occurrences`, `-forbidden-pattern`,
+  `-check-checksum-boundary`, `-candidate-correction`, `-profile-file`, `-key-id`,
+  `-producer-signature-length`, or `-producer-signature-placement` (the CLI rejects
+  that combination with `usage`). `-producer-key` and trusted-public-key/signature
+  verification flags remain allowed with structured seeds. Legacy `-seed 42` examples
+  still show the matching feature flags on decode.
 - Do not include production or project-specific seeds, private names, or stale
   format facts (for example an older alphabet or hand-written capacity totals).
 - Keep the human-transcription-error motivation prominent: identifiers are designed for
@@ -200,7 +393,9 @@ Rules for docs:
   `cryptographic=true`, keyed unpredictability is a real feature within the documented
   domain/query bounds and is not a substitute for authorization or credential storage.
 - Document the three validation layers (format validity, seed-bound decoding, domain
-  validity) and the wrong-seed warning wherever callers might mix seeds.
+  validity) and the cross-seed behavior and mitigation guidance (namespace-based seed
+  mapping; optional short producer signature with a distinct producer key per
+  seed/component, the shared-key and checksum caveats) wherever callers might mix seeds.
 - Keep the README and DESIGN consistent with `handyid.go`; the code is the source of
   truth. Use valid format examples such as `57DF` (the current 20-character alphabet
   includes `3`, `4`, `5`, `7` and excludes `9`), and invalid examples such as `57dF` or
@@ -213,7 +408,10 @@ Rules for docs:
   restate the code mechanically.
 - Keep the module dependency-free: Go standard library only.
 - Use `errors.Is` with the exported sentinel errors (`ErrInvalidSeed`, `ErrInvalidCode`,
-  `ErrExhausted`, `ErrInvalidAlphabet`).
+  `ErrExhausted`, `ErrInvalidAlphabet`, `ErrNotStructuredSeed`,
+  `ErrEmptySignatureKeyID`, `ErrCapacityOverflow`). Hint-wrapped errors
+  (`ValidatePlainSeed`/`NewPlainChecked`, signature verification) preserve their
+  sentinels; never compare error values directly.
 - Use `int64` explicitly for slot and capacity arithmetic and keep overflow guards
   intact.
 - Preserve cross-language ABI compatibility: update `bindings/c/handyid.h` and all

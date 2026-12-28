@@ -134,7 +134,8 @@ int handyid_total_slots_for_alphabet(const char* alphabet, long long* total_out)
 int handyid_total_slots_for_options(const char* alphabet, int min_length,
                                     int max_length, long long* total_out);
 
-/* Returns 1 when seed has a non-whitespace character, else 0. */
+/* Returns 1 for a valid seed (non-blank plain seed used verbatim, or a valid
+ * Structured Seed); malformed Structured Seed shapes return 0. */
 int handyid_validate_seed(const char* seed);
 
 /* Shared alphabet and seed-shuffled alphabet; out needs >= len(alphabet)+1. */

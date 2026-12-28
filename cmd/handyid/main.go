@@ -167,7 +167,103 @@ func (f *featureFlags) decodeWithGenerator(generator *handyid.Generator, code st
 }
 
 func (f *featureFlags) featureRequested() bool {
-	return f.enhanced || f.cryptographic || f.checksum || f.readability || f.profileFile != ""
+	return f.enhanced || f.cryptographic || f.checksum || f.readability ||
+		f.producerKey != "" || f.producerSignatureLen != 0 || f.producerSignaturePlacement != "" ||
+		f.candidateCorrection || f.maxConsecutiveSame != 0 || f.maxOccurrences != 0 ||
+		len(f.forbiddenPatterns) > 0 || f.checkChecksumBoundary || f.profileFile != ""
+}
+
+// structuredSeedConflictMessage reports the usage error for combining a
+// structured seed (via -structured-seed or a structured-shaped -seed) with
+// explicit seed/feature/alphabet/length flags. It is evaluated before
+// flag-dependency checks so every conflicting flag reports the conflict.
+func structuredSeedConflictMessage(features *featureFlags, seed, alphabet string, minLength, maxLength int) string {
+	explicit := alphabet != "" || minLength != 0 || maxLength != 0 || features.hasExplicitFeatureConfig()
+	if features.structuredSeed != "" && (seed != "" || explicit) {
+		return "-structured-seed cannot be combined with -seed or explicit feature/alphabet/length flags"
+	}
+	if seed != "" && handyid.IsStructuredSeed(seed) && explicit {
+		return "a structured -seed cannot be combined with explicit feature/alphabet/length flags"
+	}
+	return ""
+}
+
+// validateSignedCode verifies a producer-signed ID for the validate command.
+func validateSignedCode(features *featureFlags, generator *handyid.Generator, normalized string, structured bool, stdout, stderr io.Writer) int {
+	if !generator.Format().SignatureEnabled {
+		return writeLibError(stderr, handyid.ErrSignatureNotEnabled)
+	}
+	if features.producerKey == "" {
+		return writeLibError(stderr, handyid.ErrIDSignatureKeyRequired)
+	}
+	key, err := parseProducerKey(features.producerKey)
+	if err != nil {
+		return writeLibError(stderr, err)
+	}
+	verified, err := generator.VerifySignedID(normalized, key)
+	if err != nil {
+		if errors.Is(err, handyid.ErrIDSignatureVerificationFailed) ||
+			errors.Is(err, handyid.ErrIDSignatureExhausted) ||
+			errors.Is(err, handyid.ErrInvalidCode) ||
+			errors.Is(err, handyid.ErrInvalidLength) ||
+			errors.Is(err, handyid.ErrInvalidCharacter) ||
+			errors.Is(err, handyid.ErrChecksumMismatch) ||
+			errors.Is(err, handyid.ErrReadabilityViolation) {
+			return writeJSONStatus(stdout, 1, map[string]interface{}{
+				"valid":   false,
+				"code":    normalized,
+				"error":   errorCode(err),
+				"message": err.Error(),
+			})
+		}
+		return writeLibError(stderr, err)
+	}
+	if !verified.Slot.IsInt64() {
+		return writeLibError(stderr, handyid.ErrExhausted)
+	}
+	slot := verified.Slot.Int64()
+	format := generator.Format()
+	response := map[string]interface{}{
+		"valid":            true,
+		"code":             normalized,
+		"slot":             slot,
+		"slot_text":        strconv.FormatInt(slot, 10),
+		"format_version":   handyid.FormatVersion,
+		"checksum_ok":      format.ChecksumEnabled,
+		"readability_ok":   true,
+		"checksum":         verified.Checksum,
+		"length":           len(verified.Core),
+		"data_length":      len(verified.Unid),
+		"checksum_version": format.ChecksumVersion,
+		"signature_ok":     true,
+		"tag":              verified.Tag,
+	}
+	if structured {
+		response["structured_seed"] = true
+	}
+	return writeJSON(stdout, response)
+}
+
+// hasExplicitFeatureConfig reports whether any feature-configuration flag was
+// supplied on the command line. A Structured Seed carries the complete
+// feature configuration (including producer-signature layout), so combining it
+// with any of these flags is rejected rather than silently ignoring them.
+// -producer-key and the signature verification policy flags remain allowed.
+func (f *featureFlags) hasExplicitFeatureConfig() bool {
+	return f.checksum ||
+		f.checksumVersion != 0 ||
+		f.enhanced ||
+		f.cryptographic ||
+		f.readability ||
+		f.maxConsecutiveSame != 0 ||
+		f.maxOccurrences != 0 ||
+		len(f.forbiddenPatterns) > 0 ||
+		f.checkChecksumBoundary ||
+		f.candidateCorrection ||
+		f.profileFile != "" ||
+		f.keyID != "" ||
+		f.producerSignatureLen != 0 ||
+		f.producerSignaturePlacement != ""
 }
 
 func main() {
@@ -285,6 +381,8 @@ Usage:
                [-profile-file profiles.json [-key-id K001]]
   %s seed generate -seed USER_RANDOM [-alphabet ALPHABET] [-min-length N] [-max-length N]
                [-checksum] [-readability] ...
+  %s seed generate-plain         generate a random plain seed (32 hex characters) for Basic
+               namespace randomization; a plain seed is not a secret key
   %s seed migrate  -seed LEGACY [-alphabet ALPHABET] [-min-length N] [-max-length N] ...
   %s seed inspect  -seed SEED_OR_STRUCTURED [-public-key KEY]
   %s seed keygen
@@ -299,6 +397,7 @@ Usage:
 Output is one JSON object per call. Decode/validate include both "slot"
 (number) and "slot_text" (decimal string). Profiles are selected explicitly by
 -key-id; decoding a historical ID with a profile never guesses a seed.
+A plain seed is used for Basic namespace randomization, not as a secret key.
 
 Examples:
   handyid encode -seed 42 -slot 42
@@ -312,7 +411,7 @@ Examples:
   handyid seed verify -seed "$SIGNED" -public-key "$PUBLIC"
   handyid encode -structured-seed "$STRUCTURED" -slot 1 -producer-key "$KEY"
   handyid decode -structured-seed "$STRUCTURED" -code "$CODE" -producer-key "$KEY"
-`, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName)
+`, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName, programName)
 }
 
 func newFlagSet(name string) *flag.FlagSet {
@@ -396,6 +495,9 @@ func runEncode(args []string, stdout, stderr io.Writer) int {
 	if code, ok := parseFlags(set, args, stdout, stderr); !ok {
 		return code
 	}
+	if msg := structuredSeedConflictMessage(&features, *seed, *alphabet, *minLength, *maxLength); msg != "" {
+		return writeError(stderr, "usage", msg, 2)
+	}
 	if features.checksumVersion != 0 && !features.checksum {
 		return writeError(stderr, "usage", "-checksum-version requires -checksum", 2)
 	}
@@ -403,8 +505,7 @@ func runEncode(args []string, stdout, stderr io.Writer) int {
 		return writeError(stderr, "usage", "-producer-signature-length/-producer-signature-placement require -producer-key", 2)
 	}
 	if features.structuredSeed != "" {
-		if *seed != "" || *alphabet != "" || *minLength != 0 || *maxLength != 0 ||
-			features.enhanced || features.cryptographic || features.checksum || features.readability || features.profileFile != "" || features.keyID != "" {
+		if *seed != "" || *alphabet != "" || *minLength != 0 || *maxLength != 0 || features.hasExplicitFeatureConfig() {
 			return writeError(stderr, "usage", "-structured-seed cannot be combined with -seed or explicit feature/alphabet/length flags", 2)
 		}
 		structured, err := parseStructuredForCLI(features.structuredSeed, features.signaturePublicKey, features.allowUnverifiedSig)
@@ -424,8 +525,7 @@ func runEncode(args []string, stdout, stderr io.Writer) int {
 	// A structured string passed via -seed follows the structured path
 	// (including signature policy); ordinary legacy seeds continue unchanged.
 	if handyid.IsStructuredSeed(*seed) {
-		if *alphabet != "" || *minLength != 0 || *maxLength != 0 ||
-			features.checksum || features.readability || features.enhanced || features.cryptographic || features.profileFile != "" || features.keyID != "" {
+		if *alphabet != "" || *minLength != 0 || *maxLength != 0 || features.hasExplicitFeatureConfig() {
 			return writeError(stderr, "usage", "a structured -seed cannot be combined with explicit feature/alphabet/length flags", 2)
 		}
 		structured, err := parseStructuredForCLI(*seed, features.signaturePublicKey, features.allowUnverifiedSig)
@@ -492,6 +592,9 @@ func runDecode(args []string, stdout, stderr io.Writer) int {
 	if exitCode, ok := parseFlags(set, args, stdout, stderr); !ok {
 		return exitCode
 	}
+	if msg := structuredSeedConflictMessage(&features, *seed, *alphabet, *minLength, *maxLength); msg != "" {
+		return writeError(stderr, "usage", msg, 2)
+	}
 	if features.checksumVersion != 0 && !features.checksum {
 		return writeError(stderr, "usage", "-checksum-version requires -checksum", 2)
 	}
@@ -499,8 +602,7 @@ func runDecode(args []string, stdout, stderr io.Writer) int {
 		return writeError(stderr, "usage", "-producer-signature-length/-producer-signature-placement require -producer-key", 2)
 	}
 	if features.structuredSeed != "" {
-		if *seed != "" || *alphabet != "" || *minLength != 0 || *maxLength != 0 ||
-			features.enhanced || features.cryptographic || features.checksum || features.readability || features.profileFile != "" || features.keyID != "" {
+		if *seed != "" || *alphabet != "" || *minLength != 0 || *maxLength != 0 || features.hasExplicitFeatureConfig() {
 			return writeError(stderr, "usage", "-structured-seed cannot be combined with -seed or explicit feature/alphabet/length flags", 2)
 		}
 		structured, err := parseStructuredForCLI(features.structuredSeed, features.signaturePublicKey, features.allowUnverifiedSig)
@@ -518,8 +620,7 @@ func runDecode(args []string, stdout, stderr io.Writer) int {
 		return writeSlotJSON(stdout, *code, slot)
 	}
 	if handyid.IsStructuredSeed(*seed) {
-		if *alphabet != "" || *minLength != 0 || *maxLength != 0 ||
-			features.checksum || features.readability || features.enhanced || features.cryptographic || features.profileFile != "" || features.keyID != "" {
+		if *alphabet != "" || *minLength != 0 || *maxLength != 0 || features.hasExplicitFeatureConfig() {
 			return writeError(stderr, "usage", "a structured -seed cannot be combined with explicit feature/alphabet/length flags", 2)
 		}
 		structured, err := parseStructuredForCLI(*seed, features.signaturePublicKey, features.allowUnverifiedSig)
@@ -593,6 +694,9 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 	if exitCode, ok := parseFlags(set, args, stdout, stderr); !ok {
 		return exitCode
 	}
+	if msg := structuredSeedConflictMessage(&features, *seed, *alphabet, *minLength, *maxLength); msg != "" {
+		return writeError(stderr, "usage", msg, 2)
+	}
 	if features.checksumVersion != 0 && !features.checksum {
 		return writeError(stderr, "usage", "-checksum-version requires -checksum", 2)
 	}
@@ -600,8 +704,7 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 		return writeError(stderr, "usage", "-producer-signature-length/-producer-signature-placement require -producer-key", 2)
 	}
 	if features.structuredSeed != "" {
-		if *seed != "" || *alphabet != "" || *minLength != 0 || *maxLength != 0 ||
-			features.enhanced || features.cryptographic || features.checksum || features.readability || features.profileFile != "" || features.keyID != "" {
+		if *seed != "" || *alphabet != "" || *minLength != 0 || *maxLength != 0 || features.hasExplicitFeatureConfig() {
 			return writeError(stderr, "usage", "-structured-seed cannot be combined with -seed or explicit feature/alphabet/length flags", 2)
 		}
 		structured, err := parseStructuredForCLI(features.structuredSeed, features.signaturePublicKey, features.allowUnverifiedSig)
@@ -613,6 +716,14 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 			normalized = handyid.Normalize(*raw)
 		}
 		options := structured.Options()
+		generator, err := structured.Generator()
+		if err != nil {
+			return writeLibError(stderr, err)
+		}
+		signatureConfigured := options.Signature != nil && options.Signature.Enabled
+		if signatureConfigured || features.producerKey != "" {
+			return validateSignedCode(&features, generator, normalized, true, stdout, stderr)
+		}
 		validation, err := handyid.ValidateCode(normalized, options)
 		if err != nil {
 			if errors.Is(err, handyid.ErrInvalidCode) || errors.Is(err, handyid.ErrInvalidLength) ||
@@ -627,10 +738,6 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 					"readability_ok": validation.ReadabilityOK,
 				})
 			}
-			return writeLibError(stderr, err)
-		}
-		generator, err := structured.Generator()
-		if err != nil {
 			return writeLibError(stderr, err)
 		}
 		slot, err := generator.DecodeSlot(normalized)
@@ -653,8 +760,7 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 		})
 	}
 	if handyid.IsStructuredSeed(*seed) {
-		if *alphabet != "" || *minLength != 0 || *maxLength != 0 ||
-			features.checksum || features.readability || features.enhanced || features.cryptographic || features.profileFile != "" || features.keyID != "" {
+		if *alphabet != "" || *minLength != 0 || *maxLength != 0 || features.hasExplicitFeatureConfig() {
 			return writeError(stderr, "usage", "a structured -seed cannot be combined with explicit feature/alphabet/length flags", 2)
 		}
 		structured, err := parseStructuredForCLI(*seed, features.signaturePublicKey, features.allowUnverifiedSig)
@@ -666,6 +772,14 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 			normalized = handyid.Normalize(*raw)
 		}
 		options := structured.Options()
+		generator, err := structured.Generator()
+		if err != nil {
+			return writeLibError(stderr, err)
+		}
+		signatureConfigured := options.Signature != nil && options.Signature.Enabled
+		if signatureConfigured || features.producerKey != "" {
+			return validateSignedCode(&features, generator, normalized, true, stdout, stderr)
+		}
 		validation, err := handyid.ValidateCode(normalized, options)
 		if err != nil {
 			if errors.Is(err, handyid.ErrInvalidCode) || errors.Is(err, handyid.ErrInvalidLength) ||
@@ -675,10 +789,6 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 					"valid": false, "code": normalized, "error": errorCode(err), "message": err.Error(),
 				})
 			}
-			return writeLibError(stderr, err)
-		}
-		generator, err := structured.Generator()
-		if err != nil {
 			return writeLibError(stderr, err)
 		}
 		slot, err := generator.DecodeSlot(normalized)
@@ -717,7 +827,17 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 	if *trim {
 		normalized = handyid.Normalize(*raw)
 	}
+	if usingProfile && features.producerKey != "" {
+		return writeError(stderr, "usage", "-producer-key is not supported with -profile-file", 2)
+	}
 	if usingProfile || features.featureRequested() {
+		if options.Signature != nil && options.Signature.Enabled {
+			generator, err := handyid.NewWithOptions(*seed, options)
+			if err != nil {
+				return writeLibError(stderr, err)
+			}
+			return validateSignedCode(&features, generator, normalized, false, stdout, stderr)
+		}
 		validation, err := handyid.ValidateCode(normalized, options)
 		if err != nil {
 			if errors.Is(err, handyid.ErrInvalidCode) || errors.Is(err, handyid.ErrInvalidLength) ||
@@ -822,8 +942,7 @@ func runSuggestCorrections(args []string, stdout, stderr io.Writer) int {
 	}
 	var options handyid.Options
 	if features.structuredSeed != "" {
-		if *alphabet != "" || *minLength != 0 || *maxLength != 0 ||
-			features.enhanced || features.cryptographic || features.checksum || features.readability || features.profileFile != "" || features.keyID != "" {
+		if *alphabet != "" || *minLength != 0 || *maxLength != 0 || features.hasExplicitFeatureConfig() {
 			return writeError(stderr, "usage", "-structured-seed cannot be combined with explicit feature/alphabet/length flags", 2)
 		}
 		structured, err := parseStructuredForCLI(features.structuredSeed, features.signaturePublicKey, features.allowUnverifiedSig)
@@ -860,7 +979,7 @@ func runSuggestCorrections(args []string, stdout, stderr io.Writer) int {
 
 func runSeed(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		return writeError(stderr, "usage", "seed requires a subcommand: generate, migrate, inspect, keygen, sign, verify, remove-signature", 2)
+		return writeError(stderr, "usage", "seed requires a subcommand: generate, generate-plain, migrate, inspect, keygen, sign, verify, remove-signature", 2)
 	}
 	action := args[0]
 	if action == "help" || action == "-h" || action == "--help" {
@@ -868,6 +987,8 @@ func runSeed(args []string, stdout, stderr io.Writer) int {
 
 Subcommands:
   generate          create a Structured Seed from user random material or CSPRNG
+  generate-plain    generate a random plain seed (32 lowercase hex characters) for
+                    Basic namespace randomization; a plain seed is not a secret key
   migrate           wrap a legacy seed into a Structured Seed
   inspect           parse and inspect a legacy or Structured Seed
   keygen            generate an Ed25519 signing key pair
@@ -880,6 +1001,19 @@ Use "handyid seed <subcommand> -h" or "handyid help seed <subcommand>" for flags
 		return 0
 	}
 	switch action {
+	case "generate-plain":
+		set := newFlagSet("handyid seed generate-plain")
+		if code, ok := parseFlags(set, args[1:], stdout, stderr); !ok {
+			return code
+		}
+		plainSeed, err := handyid.GeneratePlainSeed()
+		if err != nil {
+			return writeLibError(stderr, err)
+		}
+		return writeJSON(stdout, map[string]interface{}{
+			"ok":         true,
+			"plain_seed": plainSeed,
+		})
 	case "generate", "migrate":
 		set := newFlagSet("handyid seed " + action)
 		seedValue := set.String("seed", "", "user-supplied random material (required)")
@@ -1061,26 +1195,30 @@ Use "handyid seed <subcommand> -h" or "handyid help seed <subcommand>" for flags
 		if *seedValue == "" {
 			return writeError(stderr, "usage", "-seed is required", 2)
 		}
-		result, err := handyid.ParseSeed(*seedValue)
+		info, err := handyid.InspectSeed(*seedValue)
 		if err != nil {
 			return writeLibError(stderr, err)
 		}
-		if result.Kind == handyid.SeedKindLegacy {
-			return writeJSON(stdout, map[string]interface{}{
-				"ok":       true,
-				"kind":     string(handyid.SeedKindLegacy),
-				"legacy":   true,
-				"encoding": "v1",
-			})
+		response := map[string]interface{}{
+			"ok":       true,
+			"encoding": "v1",
+			"kind":     string(info.Kind),
+			"legacy":   info.Kind == handyid.SeedKindLegacy,
+		}
+		addSeedInfoFields(response, info)
+		if info.Kind == handyid.SeedKindLegacy {
+			return writeJSON(stdout, response)
+		}
+		result, err := handyid.ParseSeed(*seedValue)
+		if err != nil {
+			return writeLibError(stderr, err)
 		}
 		structured := result.Structured
 		signatureStatus := string(handyid.SignatureStateUnsigned)
 		if structured.HasSignature() {
 			signatureStatus = string(handyid.SignatureStateSignedNotVerified)
 		}
-		response := map[string]interface{}{
-			"ok":                true,
-			"kind":              string(handyid.SeedKindStructured),
+		extra := map[string]interface{}{
 			"structured":        true,
 			"version":           structured.Version(),
 			"identifier":        structured.SpecialIdentifier(),
@@ -1091,6 +1229,9 @@ Use "handyid seed <subcommand> -h" or "handyid help seed <subcommand>" for flags
 			"signature_present": structured.HasSignature(),
 			"signature_status":  signatureStatus,
 			"configuration":     structured.Configuration(),
+		}
+		for key, value := range extra {
+			response[key] = value
 		}
 		if structured.HasSignature() {
 			response["signature_algorithm"] = structured.SignatureAlgorithm()
@@ -1110,6 +1251,26 @@ Use "handyid seed <subcommand> -h" or "handyid help seed <subcommand>" for flags
 	default:
 		return writeError(stderr, "usage", fmt.Sprintf("unknown seed subcommand %q", action), 2)
 	}
+}
+
+// addSeedInfoFields adds the diagnostic fields shared by legacy and Structured
+// Seed inspection output.
+func addSeedInfoFields(response map[string]interface{}, info handyid.SeedInfo) {
+	response["valid"] = info.Valid
+	response["plain_ready"] = info.PlainReady
+	response["needs_trim"] = info.NeedsTrim
+	response["profile"] = info.Profile
+	response["alphabet"] = info.Alphabet
+	response["min_length"] = info.MinLength
+	response["max_length"] = info.MaxLength
+	response["total_slots"] = info.TotalSlots
+	response["total_slots_text"] = info.TotalSlotsText
+	response["total_slots_overflows_int64"] = info.TotalSlotsOverflowsInt64
+	response["checksum"] = info.Checksum
+	response["readability"] = info.Readability
+	response["enhanced"] = info.Enhanced
+	response["producer_signature"] = info.ProducerSignature
+	response["cryptographic"] = info.Cryptographic
 }
 
 func runAlphabet(args []string, stdout, stderr io.Writer) int {
@@ -1155,6 +1316,16 @@ func writeSlotJSON(w io.Writer, code string, slot int64) int {
 }
 
 func errorCode(err error) string {
+	// Decode/validation CodeErrors report a synthetic match for ErrInvalidCode
+	// in addition to their specific kind sentinel (encode-path exhausted
+	// CodeErrors deliberately do not match ErrInvalidCode). Classify the
+	// underlying legacy cause so existing error codes stay unchanged.
+	var codeErr *handyid.CodeError
+	if errors.As(err, &codeErr) && codeErr != nil {
+		if cause := codeErr.Unwrap(); cause != nil {
+			err = cause
+		}
+	}
 	switch {
 	case errors.Is(err, handyid.ErrInvalidSeed):
 		return "invalid_seed"

@@ -56,12 +56,16 @@ Identifiers frequently pass through human hands: labels, delivery tickets, equip
 - **Manual entry:** call `Validate` with `trim: true`; catch `HandyIdException` and show
   its message (including the allowed alphabet) to the operator.
 - **Stable component seeds:** use distinct seeds for devices, orders, plots, and
-  inspections; a wrong-seed code decodes to another slot without error.
+  inspections. Seed mapping is namespace-based, not an authenticated binding: a code from
+  another seed decodes to another slot. To reject cross-seed codes, use the optional short
+  producer signature via the Go API or CLI with a distinct key per seed/component (this C#
+  wrapper has no producer-signature API; see
+  [root README](https://github.com/FachengG/handyid/blob/main/README.md#wrong-seed-codes-and-how-to-reject-them)).
 - **Cross-language consistency:** the same seed and format work in Go, Python,
   JavaScript/TypeScript, Java, C++, C, CLI, and WASI, verified by shared golden vectors.
 
 ```csharp
-// Create: slot 1 with seed "42" -> "y4PR" (print on the label).
+// Create: slot 1 with seed "42" -> "y4PR" (string), print on the label.
 string code = Generator.Encode("42", 1);
 
 // Manual entry later: trim, validate, and show allowed characters on errors.
@@ -106,14 +110,14 @@ application or expose its directory through the OS loader path.
 ```csharp
 using HandyId;
 
-string code = Generator.Encode("42", 1);          // "y4PR"
-long slot = Generator.Decode("42", code);         // 1
-string shuffled = Generator.Alphabet("42");       // n7RehD3arPTFt54fyHjJ
-ValidationResult checked = Generator.Validate("42", "  y4PR\n", trim: true); // ("y4PR", 1)
-bool ok = Generator.Valid("42", "Hae3");          // true
-string normalized = Generator.Normalize(" 57DF\n"); // "57DF"
-Console.WriteLine($"{code} {slot} {checked.Code} {checked.Slot} {ok} {normalized}");
-Console.WriteLine(Generator.TotalSlots);          // 4311578947360000
+string code = Generator.Encode("42", 1);          // "y4PR" (string)
+long slot = Generator.Decode("42", code);         // 1 (long)
+string shuffled = Generator.Alphabet("42");       // "n7RehD3arPTFt54fyHjJ" (string)
+ValidationResult checked = Generator.Validate("42", "  y4PR\n", trim: true); // ("y4PR", 1) (ValidationResult)
+bool ok = Generator.Valid("42", "Hae3");          // true (bool)
+string normalized = Generator.Normalize(" 57DF\n"); // "57DF" (string)
+Console.WriteLine($"{code} {slot} {checked.Code} {checked.Slot} {ok} {normalized}"); // "y4PR 1 y4PR 1 True 57DF" (string)
+Console.WriteLine(Generator.TotalSlots);          // 4311578947360000 (long)
 ```
 
 ## Features
@@ -132,21 +136,37 @@ Console.WriteLine(Generator.TotalSlots);          // 4311578947360000
 
 Enhanced mode: `Generator.EncodeWithFeatures(seed, slot, settingsJson: Generator.EnhancedSettings)`.
 
-Cryptographic mode: `Generator.StructureSeed(masterHex, settingsJson: Generator.CryptographicSettings)`, then `Generator.SeedEncode(structuredSeed, slot)` / `SeedDecode`; requires a high-entropy Structured Seed. Example: `Generator.SeedEncode(Generator.StructureSeed("000102030405060708090a0b0c0d0e0f", settingsJson: Generator.CryptographicSettings), 1)` returns `"PTPHtneHR3j3"`. With a high-entropy Structured Seed and a sufficiently large domain, Cryptographic mode IDs can be used as opaque token-style identifiers when the application also implements authorization, expiry/revocation, and key rotation.
+Cryptographic mode: `Generator.StructureSeed(master, settingsJson: Generator.CryptographicSettings)`, then `Generator.SeedEncode(structuredSeed, slot)` / `SeedDecode`; requires a high-entropy Structured Seed. Example: with `string master = "000102030405060708090a0b0c0d0e0f";` and `string structured = Generator.StructureSeed(master, settingsJson: Generator.CryptographicSettings);`, `Generator.SeedEncode(structured, 1)` returns `"PTPHtneHR3j3"` (string). With a high-entropy Structured Seed and a sufficiently large domain, Cryptographic mode IDs can be used as opaque token-style identifiers when the application also implements authorization, expiry/revocation, and key rotation.
 
 ### Feature examples
 
 ```csharp
 using HandyId;
 
+// Basic short ID (all optional features off): 4 characters.
+string basic = Generator.Encode("42", 1);                    // "y4PR" (string)
+
+// Checksum only: default bounds 4–12 mean 3 data chars + 1 checksum char.
+string checksum = Generator.EncodeWithFeatures("42", 1,
+    settingsJson: Generator.ChecksumSettings);               // "43Ra" (string)
+
+// Checksum aligned with the basic 4-character data part.
+string aligned = Generator.EncodeWithFeatures("42", 1,
+    minLength: 5, maxLength: 13, settingsJson: Generator.ChecksumSettings); // "y4PRf" (string)
+
+// Enhanced: checksum + no adjacent identical characters.
+string enhanced = Generator.EncodeWithFeatures("42", 1,
+    settingsJson: Generator.EnhancedSettings);               // "r4JF" (string)
+
 string seed = "use-a-high-entropy-seed";
-string code = Generator.EncodeWithFeatures(seed, 1, settingsJson: Generator.EnhancedSettings);
+string code = Generator.EncodeWithFeatures(seed, 1, settingsJson: Generator.EnhancedSettings); // "JD4H" (string)
 if (Generator.DecodeWithFeatures(seed, code, settingsJson: Generator.EnhancedSettings) != 1
     || !Generator.ValidCodeWithFeatures(code, settingsJson: Generator.EnhancedSettings))
 {
     throw new InvalidOperationException("round-trip failed");
 }
-string structured = Generator.StructureSeed("0123456789abcdef",
+string material = "0123456789abcdef";
+string structured = Generator.StructureSeed(material,
     settingsJson: Generator.EnhancedSettings);
 var keys = Generator.Keygen();
 string signed = Generator.SeedSign(structured, keys.PrivateKey, "device-key");
@@ -163,7 +183,7 @@ if (Generator.SeedDecode(signed, Generator.SeedEncode(signed, 42)) != 42
 
 Complete API documentation (GitHub): https://github.com/FachengG/handyid/blob/main/bindings/csharp/README.md
 
-The following optional features are disabled by default: `CapacityForOptions`, `CapacityForOptions128` (two-int64 `Int128` for values above int64), `EncodeWithFeatures`, `DecodeWithFeatures`, `ValidateCodeWithFeatures`, `ValidCodeWithFeatures`, `ValidateChecksum`, `SuggestCorrectionsJson`, profile helpers, Structured Seed helpers (`StructureSeed`, `GenerateSeed`, `MigrateLegacySeed`, `InspectSeedJson`, `SeedEncode`, `SeedDecode`, `SeedValidate`), and optional Ed25519 helpers (`Keygen`, `SeedSign`, `SeedVerifyJson`, `SeedRemoveSignature`). Requires .NET 8+. Settings constants: `ChecksumSettings`, `EnhancedSettings`, `CryptographicSettings`, `ReadabilityDefaultSettings`. Full config: [Optional Features](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.md).
+The following optional features are disabled by default: `CapacityForOptions`, `CapacityForOptions128` (two-int64 `Int128` for values above int64), `AlphabetWithFeatures`, `EncodeWithFeatures`, `DecodeWithFeatures`, `ValidateCodeWithFeatures`, `ValidCodeWithFeatures`, `ValidateChecksum`, `SuggestCorrectionsJson`, profile helpers, Structured Seed helpers (`StructureSeed`, `GenerateSeed`, `MigrateLegacySeed`, `InspectSeedJson`, `SeedEncode`, `SeedDecode`, `SeedValidate`), and optional Ed25519 helpers (`Keygen`, `SeedSign`, `SeedVerifyJson`, `SeedRemoveSignature`). Requires .NET 6+ (the library targets `net6.0`; the test project uses the .NET 8 SDK). Settings constants: `ChecksumSettings`, `EnhancedSettings`, `CryptographicSettings`, `ReadabilityDefaultSettings`. Full config: [Optional Features](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.md).
 
 
 ## API summary
@@ -228,116 +248,130 @@ Namespace `HandyId`, static class `Generator`:
 using HandyId;
 
 // Default alphabet (seed 42)
-Generator.Alphabet("42");          // n7RehD3arPTFt54fyHjJ
-Generator.Encode("42", 1);         // y4PR
-Generator.Encode("42", 42);        // JaD3
-Generator.Encode("42", 160000);    // fDjP
-Generator.Encode("42", 160001);    // y4hPR
-Generator.Encode("42", 4311578947360000L); // TtaTfDy5eejP
+Generator.Alphabet("42");          // "n7RehD3arPTFt54fyHjJ" (string)
+Generator.Encode("42", 1);         // "y4PR" (string)
+Generator.Encode("42", 42);        // "JaD3" (string)
+Generator.Encode("42", 160000);    // "fDjP" (string)
+Generator.Encode("42", 160001);    // "y4hPR" (string)
+Generator.Encode("42", 4311578947360000L); // "TtaTfDy5eejP" (string)
 
 // Hexadecimal alphabet
-Generator.Alphabet("42", "0123456789ABCDEF");                 // 46213DCBA87590EF
-Generator.Encode("42", 1, "0123456789ABCDEF");                // 6E3C
-Generator.Encode("42", 42, "0123456789ABCDEF");               // 3137
-Generator.Decode("42", "3137", "0123456789ABCDEF");           // 42
-Generator.Encode("42", 300239975153664L, "0123456789ABCDEF"); // C52F865344E6
-Generator.TotalSlotsForAlphabet("0123456789ABCDEF");          // 300239975153664
+string hexAlphabet = "0123456789ABCDEF";
+Generator.Alphabet("42", hexAlphabet);                 // "46213DCBA87590EF" (string)
+Generator.Encode("42", 1, hexAlphabet);                // "6E3C" (string)
+Generator.Encode("42", 42, hexAlphabet);               // "3137" (string)
+Generator.Decode("42", "3137", hexAlphabet);           // 42 (long)
+Generator.Encode("42", 300239975153664L, hexAlphabet); // "C52F865344E6" (string)
+Generator.TotalSlotsForAlphabet(hexAlphabet);          // 300239975153664 (long)
 
 // Binary alphabet
-Generator.Encode("42", 42, "01");   // 11111
-Generator.Encode("42", 8176, "01"); // 010001100001
-Generator.TotalSlotsForAlphabet("01"); // 8176
+string binaryAlphabet = "01";
+Generator.Encode("42", 42, binaryAlphabet);   // "11111" (string)
+Generator.Encode("42", 8176, binaryAlphabet); // "010001100001" (string)
+Generator.TotalSlotsForAlphabet(binaryAlphabet); // 8176 (long)
 
 // Custom length bounds (default alphabet, 2..4)
-Generator.Encode("42", 1, null, 2, 4);      // 4R
-Generator.Encode("42", 42, null, 2, 4);     // 54
-Generator.Encode("42", 400, null, 2, 4);    // DP
-Generator.Encode("42", 401, null, 2, 4);    // 43R
-Generator.Encode("42", 168400, null, 2, 4); // fDjP
-Generator.TotalSlotsForOptions(null, 2, 4); // 168400
+Generator.Encode("42", 1, null, 2, 4);      // "4R" (string)
+Generator.Encode("42", 42, null, 2, 4);     // "54" (string)
+Generator.Encode("42", 400, null, 2, 4);    // "DP" (string)
+Generator.Encode("42", 401, null, 2, 4);    // "43R" (string)
+Generator.Encode("42", 168400, null, 2, 4); // "fDjP" (string)
+Generator.TotalSlotsForOptions(null, 2, 4); // 168400 (long)
 Generator.Validate("42", "  4R ", trim: true, minLength: 2, maxLength: 4);
-// ValidationResult { Code = "4R", Slot = 1 }
+// ValidationResult { Code = 4R, Slot = 1 } (ValidationResult)
 
 // Custom alphabet + custom lengths
-Generator.Encode("42", 42, "0123456789ABCDEF", 2, 4);    // DC
-Generator.Encode("42", 257, "0123456789ABCDEF", 2, 4);   // EBC
-Generator.Encode("42", 69888, "0123456789ABCDEF", 2, 4); // 86E6
-Generator.TotalSlotsForOptions("0123456789ABCDEF", 2, 4); // 69888
+Generator.Encode("42", 42, hexAlphabet, 2, 4);    // "DC" (string)
+Generator.Encode("42", 257, hexAlphabet, 2, 4);   // "EBC" (string)
+Generator.Encode("42", 69888, hexAlphabet, 2, 4); // "86E6" (string)
+Generator.TotalSlotsForOptions(hexAlphabet, 2, 4); // 69888 (long)
 
 // Errors
 try {
-    Generator.Encode("42", 1, "aab");       // invalid_alphabet
+    Generator.Encode("42", 1, "aab");       // throws HandyIdException; ErrorCode == "invalid_alphabet" (string)
 } catch (HandyIdException error) {
-    Console.WriteLine(error.ErrorCode);
+    Console.WriteLine(error.ErrorCode);     // "invalid_alphabet" (string)
 }
 try {
-    Generator.Encode("42", 1, null, 5, 3);  // invalid_length
+    Generator.Encode("42", 1, null, 5, 3);  // throws HandyIdException; ErrorCode == "invalid_length" (string)
 } catch (HandyIdException error) {
-    Console.WriteLine(error.ErrorCode);
+    Console.WriteLine(error.ErrorCode);     // "invalid_length" (string)
 }
 ```
 
-A wrong seed is not detected: a well-formed code from another seed decodes to a different
-slot. Route codes by component context and persist seed + alphabet + length bounds with
-stored IDs.
+Seed mapping is namespace-based, not an authenticated binding: a well-formed code from
+another seed decodes to a different slot under the current seed, and format/checksum
+validation does not establish seed provenance. Route codes by component context and persist
+seed + alphabet + length bounds with stored IDs. If you must reject codes from another
+component/seed, use the optional short producer signature with a distinct producer key per
+seed/component (wrong-key or tampered tags fail with `id_signature_verification_failed`);
+the checksum is seed-independent, and sharing one key across seeds still verifies a
+wrong-seed code and decodes it to another slot. This C# wrapper does not expose the
+producer-signature API—use the Go API (`Options.Signature`, `SignSlot`/`VerifySignedID`)
+or CLI (`-producer-key`). A 4-character tag is a lightweight online check; offline
+verification needs at least 128 bits of tag entropy (30 characters at base 20) or
+Ed25519-signed Structured Seeds with a trusted public key for seed provenance. See
+[root README](https://github.com/FachengG/handyid/blob/main/README.md#wrong-seed-codes-and-how-to-reject-them).
 
 ## Complete API examples (every exposed C# symbol)
 
 ```csharp
 using HandyId;
 
+string hexAlphabet = "0123456789ABCDEF";
+
 // Constants
-Console.WriteLine(Generator.FormatVersion); // 1
-Console.WriteLine(Generator.MinLength);     // 4
-Console.WriteLine(Generator.MaxLength);     // 12
-Console.WriteLine(Generator.BaseAlphabet);  // 3457DFHJPRTaefhjnrty
-Console.WriteLine(Generator.TotalSlots);    // 4311578947360000
+Console.WriteLine(Generator.FormatVersion); // 1 (int)
+Console.WriteLine(Generator.MinLength);     // 4 (int)
+Console.WriteLine(Generator.MaxLength);     // 12 (int)
+Console.WriteLine(Generator.BaseAlphabet);  // "3457DFHJPRTaefhjnrty" (string)
+Console.WriteLine(Generator.TotalSlots);    // 4311578947360000 (long)
 
 // Helpers
-Console.WriteLine(Generator.Normalize(" 57DF\n"));  // 57DF
-Console.WriteLine(Generator.ValidateSeed("42"));    // True
-Console.WriteLine(Generator.ValidateSeed("   "));   // False
-Console.WriteLine(Generator.ValidCode("y4PR"));     // True
-Console.WriteLine(Generator.ValidCode("579d"));     // False
+Console.WriteLine(Generator.Normalize(" 57DF\n"));  // "57DF" (string)
+Console.WriteLine(Generator.ValidateSeed("42"));    // True (bool)
+Console.WriteLine(Generator.ValidateSeed("   "));   // False (bool)
+Console.WriteLine(Generator.ValidCode("y4PR"));     // True (bool)
+Console.WriteLine(Generator.ValidCode("579d"));     // False (bool)
 
 // Alphabet overloads
-Console.WriteLine(Generator.Alphabet("42"));                       // n7RehD3arPTFt54fyHjJ
-Console.WriteLine(Generator.Alphabet("42", "0123456789ABCDEF"));   // 46213DCBA87590EF
-Console.WriteLine(Generator.Alphabet("42", null, 2, 4));           // n7RehD3arPTFt54fyHjJ
+Console.WriteLine(Generator.Alphabet("42"));                       // "n7RehD3arPTFt54fyHjJ" (string)
+Console.WriteLine(Generator.Alphabet("42", hexAlphabet));          // "46213DCBA87590EF" (string)
+Console.WriteLine(Generator.Alphabet("42", null, 2, 4));           // "n7RehD3arPTFt54fyHjJ" (string)
 
 // Encode / decode (recover the original slot)
-Console.WriteLine(Generator.Encode("42", 1));                      // y4PR
-Console.WriteLine(Generator.Encode("42", 42));                     // JaD3
-Console.WriteLine(Generator.Encode("42", 42, "0123456789ABCDEF")); // 3137
-Console.WriteLine(Generator.Encode("42", 1, null, 2, 4));          // 4R
-Console.WriteLine(Generator.Encode("42", 42, "0123456789ABCDEF", 2, 4)); // DC
-Console.WriteLine(Generator.Decode("42", "y4PR"));                 // 1
-Console.WriteLine(Generator.Decode("42", "3137", "0123456789ABCDEF")); // 42
-Console.WriteLine(Generator.Decode("42", "4R", null, 2, 4));       // 1
-Console.WriteLine(Generator.Decode("42", "DC", "0123456789ABCDEF", 2, 4)); // 42
+Console.WriteLine(Generator.Encode("42", 1));                      // "y4PR" (string)
+Console.WriteLine(Generator.Encode("42", 42));                     // "JaD3" (string)
+Console.WriteLine(Generator.Encode("42", 42, hexAlphabet));        // "3137" (string)
+Console.WriteLine(Generator.Encode("42", 1, null, 2, 4));          // "4R" (string)
+Console.WriteLine(Generator.Encode("42", 42, hexAlphabet, 2, 4));  // "DC" (string)
+Console.WriteLine(Generator.Decode("42", "y4PR"));                 // 1 (long)
+Console.WriteLine(Generator.Decode("42", "3137", hexAlphabet));    // 42 (long)
+Console.WriteLine(Generator.Decode("42", "4R", null, 2, 4));       // 1 (long)
+Console.WriteLine(Generator.Decode("42", "DC", hexAlphabet, 2, 4)); // 42 (long)
 
 // Validate / valid
 ValidationResult result = Generator.Validate("42", "  y4PR\n", trim: true);
-Console.WriteLine($"{result.Code} {result.Slot}"); // y4PR 1
-Console.WriteLine(Generator.Validate("42", "y4PR").Slot); // 1
-Console.WriteLine(Generator.Validate("42", " 4R ", true, null, 2, 4).Slot); // 1
-Console.WriteLine(Generator.Valid("42", "Hae3"));                    // True
-Console.WriteLine(Generator.Valid("42", "Hae3", false));             // True
-Console.WriteLine(Generator.Valid("42", "DC", false, "0123456789ABCDEF", 2, 4)); // True
-Console.WriteLine(Generator.Valid("42", "579d"));                    // False
+Console.WriteLine($"{result.Code} {result.Slot}"); // "y4PR 1" (string)
+Console.WriteLine(Generator.Validate("42", "y4PR").Slot); // 1 (long)
+Console.WriteLine(Generator.Validate("42", " 4R ", true, null, 2, 4).Slot); // 1 (long)
+Console.WriteLine(Generator.Valid("42", "Hae3"));                    // True (bool)
+Console.WriteLine(Generator.Valid("42", "Hae3", false));             // True (bool)
+Console.WriteLine(Generator.Valid("42", "DC", false, hexAlphabet, 2, 4)); // True (bool)
+Console.WriteLine(Generator.Valid("42", "579d"));                    // False (bool)
 
 // Capacity helpers
-Console.WriteLine(Generator.TotalSlotsForAlphabet("0123456789ABCDEF")); // 300239975153664
-Console.WriteLine(Generator.TotalSlotsForOptions(null, 2, 4));          // 168400
-Console.WriteLine(Generator.TotalSlotsForOptions("0123456789ABCDEF", 2, 4)); // 69888
+Console.WriteLine(Generator.TotalSlotsForAlphabet(hexAlphabet)); // 300239975153664 (long)
+Console.WriteLine(Generator.TotalSlotsForOptions(null, 2, 4));          // 168400 (long)
+Console.WriteLine(Generator.TotalSlotsForOptions(hexAlphabet, 2, 4));   // 69888 (long)
 
 // Every error code via HandyIdException.ErrorCode
 Action[] errors = {
-    () => Generator.Encode("   ", 1),             // invalid_seed
-    () => Generator.Encode("42", 1, "aab"),       // invalid_alphabet
-    () => Generator.Encode("42", 1, null, 5, 3),  // invalid_length
-    () => Generator.Encode("42", 0, null, 2, 4),  // exhausted
-    () => Generator.Decode("42", "579d"),         // invalid_code
+    () => Generator.Encode("   ", 1),             // throws HandyIdException; ErrorCode == "invalid_seed" (string)
+    () => Generator.Encode("42", 1, "aab"),       // throws HandyIdException; ErrorCode == "invalid_alphabet" (string)
+    () => Generator.Encode("42", 1, null, 5, 3),  // throws HandyIdException; ErrorCode == "invalid_length" (string)
+    () => Generator.Encode("42", 0, null, 2, 4),  // throws HandyIdException; ErrorCode == "exhausted" (string)
+    () => Generator.Decode("42", "579d"),         // throws HandyIdException; ErrorCode == "invalid_code" (string)
 };
 foreach (Action run in errors) {
     try {

@@ -78,7 +78,7 @@ jobs:
           VERSION: ${{ github.event.inputs.version || github.ref_name }}
         run: |
           ./scripts/build-python-wheel.sh
-          GOOS=linux GOARCH=arm64 LIB_PATH=dist/c/linux-arm64/libhandyid.so PYTHON_PLATFORM_TAG=manylinux_2_39_aarch64 \
+          GOOS=linux GOARCH=arm64 LIB_PATH=dist/c/linux-arm64/libhandyid.so PYTHON_PLATFORM_TAG=manylinux_2_28_aarch64 \
             ./scripts/build-python-wheel.sh
       - name: Packaged artifact smoke tests
         env:

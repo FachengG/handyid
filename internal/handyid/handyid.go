@@ -53,9 +53,11 @@
 // alphabet, every seed shuffles the same characters, so a well-formed code from
 // another seed passes syntax validation and simply decodes to a different slot.
 // Callers that use multiple seeds should route codes by component prefix or
-// context first. Format v1 has no checksum: changing a character to another
-// character in the alphabet decodes to a different slot rather than failing,
-// so confirm decoded slots against your entity store.
+// context first; when cross-seed codes must be rejected, enable the optional
+// short producer signature with a distinct producer key per seed/component.
+// Format v1 has no checksum: changing a character to another character in the
+// alphabet decodes to a different slot rather than failing, so confirm decoded
+// slots against your entity store.
 //
 // # Format stability
 //
@@ -130,8 +132,13 @@ var (
 	// Decode when a code's length is outside 4..12 or it contains a character
 	// outside the generator's alphabet.
 	ErrInvalidCode = errors.New("handyid: invalid identifier code")
-	// ErrExhausted is returned by EncodeSlot and Encode for slots outside
-	// [1, TotalSlots] (for a custom alphabet, outside its computed capacity).
+	// ErrExhausted is returned by all encoding paths (EncodeSlot, EncodeSlotBig,
+	// Encode, EncodeWithAlphabet, EncodeWithOptions, SignSlot, SignSlotBig) for
+	// slots outside [1, TotalSlots] (for a custom alphabet or feature
+	// configuration, outside its computed capacity). Encode paths return a
+	// *CodeError with Kind CodeErrorKindExhausted wrapping ErrExhausted, so
+	// errors.Is still matches ErrExhausted and errors.As exposes the structured
+	// error; encode-path errors do not match ErrInvalidCode.
 	ErrExhausted = errors.New("handyid: identifier slot space exhausted")
 	// ErrInvalidSeed is returned by constructors and one-shot helpers when the
 	// seed is empty or contains only whitespace.
@@ -222,7 +229,14 @@ type Format struct {
 	Rounds int
 	// CoefficientModulus is the modulus applied to round coefficients.
 	CoefficientModulus int64
-	// TotalSlots is the number of addressable 1-based slots for this alphabet.
+	// TotalSlots is the number of addressable 1-based slots for this
+	// configuration when the capacity fits in int64. It is exact for the
+	// original format v1 and for every fitting custom or feature-enabled
+	// configuration. When the capacity exceeds int64 (for example Enhanced
+	// profile lengths up to 16), TotalSlots is 0. Use TotalSlotsText or the
+	// [Format.TotalSlotsBig], [Format.TotalSlotsOverflowsInt64],
+	// [Generator.TotalSlotsBig], [Generator.TotalSlotsOverflowsInt64], and
+	// [Generator.MaxInt64Slot] helpers to inspect overflows and full ranges.
 	TotalSlots int64
 	// ChecksumEnabled reports whether the optional checksum feature is on.
 	ChecksumEnabled bool
@@ -272,8 +286,11 @@ type Format struct {
 	// SignaturePlacement is "after_checksum" (default) or "before_checksum"
 	// when checksum and signature are both enabled.
 	SignaturePlacement string
-	// TotalSlotsText is the decimal capacity when it exceeds int64 (empty for
-	// original format v1, where TotalSlots is always exact).
+	// TotalSlotsText is the exact decimal capacity for feature-enabled
+	// configurations (empty for the original format v1 path). When the
+	// capacity exceeds int64, TotalSlots is 0 and TotalSlotsText holds the
+	// exact capacity as a decimal string; use [Format.TotalSlotsBig] to parse
+	// it.
 	TotalSlotsText string
 }
 
@@ -519,6 +536,12 @@ func BasicOptions() Options { return Options{} }
 // EnhancedOptions returns the fixed Enhanced profile Options: checksum on,
 // no two identical adjacent characters across the entire final ID, total
 // length defaults 4..16.
+//
+// The returned Options sets Enhanced=true and leaves Checksum and Readability
+// nil as profile markers; option resolution (NewWithOptions, ValidateCode, and
+// related APIs) expands them to the fixed Enhanced settings. Treat the
+// returned value as a marker and do not mutate its subfields in place;
+// construct an explicit Options value when you need custom feature settings.
 func EnhancedOptions() Options { return Options{Enhanced: true} }
 
 // CryptographicOptions returns Options with only the optional Cryptographic
@@ -731,7 +754,8 @@ func (g *Generator) ConfiguredAlphabet() string {
 // Format returns read-only metadata describing the format this generator
 // implements. For the default alphabet and lengths it equals [FormatV1]; for
 // custom options, Alphabet, MinLength, MaxLength, and TotalSlots reflect the
-// effective configuration.
+// effective configuration. For configurations whose capacity exceeds int64,
+// TotalSlots is 0 and TotalSlotsText holds the exact decimal capacity.
 func (g *Generator) Format() Format {
 	return g.format
 }
@@ -748,9 +772,14 @@ func (g *Generator) Validator() *Validator {
 	return &Validator{generator: g}
 }
 
-// EncodeSlot returns the stable code (without interface{} caller prefix) for a 1-based
-// slot. Slots below 1 or above the generator's slot capacity ([Format].TotalSlots,
-// or [TotalSlots] for the default alphabet) return [ErrExhausted].
+// EncodeSlot returns the stable code for a 1-based slot. Slots below 1 or above
+// the generator's slot capacity ([Format].TotalSlots, or [TotalSlots] for the
+// default alphabet) return a *CodeError with Kind [CodeErrorKindExhausted]
+// wrapping [ErrExhausted]: Error() equals the legacy ErrExhausted text,
+// errors.Is matches ErrExhausted, errors.As exposes the structured error, and
+// encode-path exhausted errors do not match [ErrInvalidCode]. Feature
+// configurations whose capacity exceeds int64 use [Generator.EncodeSlotBig]
+// (TotalSlots is 0 for them).
 //
 // Slots fill the shortest configured width first, then the next width, and
 // so on up to the configured maximum length. Within a width segment, the
@@ -764,7 +793,7 @@ func (g *Generator) EncodeSlot(slot int64) (string, error) {
 		return g.encodeFeatureSlot(slot)
 	}
 	if slot < 1 || slot > g.total {
-		return "", ErrExhausted
+		return "", g.encodeExhaustedError()
 	}
 	// remaining is the zero-based slot index after skipping all shorter
 	// width segments. capacity starts at base^MinLength and grows by base per
@@ -794,25 +823,35 @@ func (g *Generator) EncodeSlot(slot int64) (string, error) {
 		}
 	}
 	// Unreachable because slot <= g.total, kept as a defensive guard.
-	return "", ErrExhausted
+	return "", g.encodeExhaustedError()
 }
 
-// DecodeSlot reverses [Generator.EncodeSlot] exactly for interface{} valid code whose
+// DecodeSlot reverses [Generator.EncodeSlot] exactly for valid code whose
 // length is within the generator's configured MinLength..MaxLength over the
-// configured alphabet. It returns [ErrInvalidCode]
-// for wrong lengths, characters outside the alphabet, and malformed input.
-// Every successful decode yields a slot in [1, Format().TotalSlots].
+// configured alphabet. It returns [ErrInvalidCode] for wrong lengths,
+// characters outside the alphabet, and malformed input. Every successful
+// decode yields a slot in [1, TotalSlots] (or [Generator.TotalSlotsBig] when
+// the capacity exceeds int64).
 //
-// Invalid-code errors wrap [ErrInvalidCode] and state the allowed length
-// range, the offending character/position when applicable, and the full
-// allowed alphabet, so callers can tell a user which characters were valid
-// (for example to catch a misread look-alike glyph or wrong case).
+// Validation checks run in this order and stop at the first failure: length,
+// character, checksum (when enabled), readability (when enabled). Invalid
+// input returns a *CodeError whose Kind identifies the failing stage with
+// legacy-compatible Error() text and errors.Is matches for ErrInvalidCode and
+// the kind sentinel. Position is the 1-based byte position, Character is the
+// offending byte, and CharacterRune is the decoded UTF-8 rune when applicable.
+//
+// Invalid-code errors state the allowed length range, the offending
+// character/position when applicable, and the full allowed alphabet, so
+// callers can tell a user which characters were valid (for example to catch a
+// misread look-alike glyph or wrong case).
 //
 // Because every seed shuffles the same configured characters, a well-formed
 // code minted under a different seed is not rejected syntactically; this
 // generator decodes it to a different slot (the character order differs).
 // Callers that mix seeds must route codes using their component prefix/context
-// instead of relying on decode failure.
+// instead of relying on decode failure; enable the optional short producer
+// signature with a distinct producer key per seed/component if cross-seed codes
+// must be rejected.
 //
 // Whitespace is not trimmed; callers that accept untrusted text should apply
 // [Normalize] first or use [Validator.ValidateInput].
@@ -825,7 +864,7 @@ func (g *Generator) DecodeSlot(code string) (int64, error) {
 	}
 	// Reject lengths outside the configured bounds before interface{} arithmetic.
 	if len(code) < g.minLength || len(code) > g.maxLength {
-		return 0, g.invalidCodeError(
+		return 0, g.invalidCodeError(code, CodeErrorKindLength, 0, 0,
 			"length %d is outside the allowed range %d..%d", len(code), g.minLength, g.maxLength)
 	}
 	// Parse the code as a base-N integer over the seed-shuffled alphabet.
@@ -834,13 +873,13 @@ func (g *Generator) DecodeSlot(code string) (int64, error) {
 	for i := 0; i < len(code); i++ {
 		pos := strings.IndexByte(g.alphabet, code[i])
 		if pos < 0 {
-			return 0, g.invalidCodeError(
+			return 0, g.invalidCodeError(code, CodeErrorKindCharacter, i+1, code[i],
 				"character %q at position %d is not in the alphabet", code[i], i+1)
 		}
 		// Defensive overflow check; validation keeps the slot space within
 		// int64, but the guard keeps the function total.
 		if encoded > (maxInt64-int64(pos))/g.base {
-			return 0, g.invalidCodeError("code overflows the slot space")
+			return 0, g.invalidCodeError(code, CodeErrorKindExhausted, 0, 0, "code overflows the slot space")
 		}
 		encoded = encoded*g.base + int64(pos)
 	}
@@ -848,12 +887,12 @@ func (g *Generator) DecodeSlot(code string) (int64, error) {
 	capacity := int64(1)
 	for i := 0; i < len(code); i++ {
 		if capacity > maxInt64/g.base {
-			return 0, g.invalidCodeError("code overflows the slot space")
+			return 0, g.invalidCodeError(code, CodeErrorKindExhausted, 0, 0, "code overflows the slot space")
 		}
 		capacity *= g.base
 	}
 	if encoded >= capacity {
-		return 0, g.invalidCodeError("code overflows the slot space")
+		return 0, g.invalidCodeError(code, CodeErrorKindExhausted, 0, 0, "code overflows the slot space")
 	}
 	// Invert the Feistel permutation to recover the zero-based local index
 	// within this width segment.
@@ -870,19 +909,29 @@ func (g *Generator) DecodeSlot(code string) (int64, error) {
 		widthCapacity *= g.base
 	}
 	if offset > maxInt64-index {
-		return 0, g.invalidCodeError("code overflows the slot space")
+		return 0, g.invalidCodeError(code, CodeErrorKindExhausted, 0, 0, "code overflows the slot space")
 	}
 	return offset + index + 1, nil
 }
 
 // invalidCodeError wraps [ErrInvalidCode] with a human-actionable explanation
 // that includes the configured alphabet, which helps people spot misread
-// look-alike characters or wrong capitalization when entering a code.
-func (g *Generator) invalidCodeError(format string, args ...interface{}) error {
+// look-alike characters or wrong capitalization when entering a code. The
+// returned *CodeError carries structured kind, position, character, rune, and
+// bounds fields while preserving the exact legacy error text and sentinel
+// matches.
+func (g *Generator) invalidCodeError(code, kind string, position int, character byte, format string, args ...interface{}) error {
 	reason := fmt.Sprintf(format, args...)
-	return fmt.Errorf(
+	cause := fmt.Errorf(
 		"%w: %s; allowed characters: %s (length %d..%d, case-sensitive)",
 		ErrInvalidCode, reason, g.baseAlphabet, g.minLength, g.maxLength)
+	if kind == CodeErrorKindCharacter {
+		return newCharacterCodeError(cause, code, g.baseAlphabet, position, character, g.minLength, g.maxLength)
+	}
+	if kind == CodeErrorKindExhausted {
+		return newExhaustedCodeError(cause, g.baseAlphabet, g.minLength, g.maxLength)
+	}
+	return newCodeError(kind, cause, g.baseAlphabet, g.minLength, g.maxLength)
 }
 
 // Normalize returns the canonical comparison form of a code: surrounding
@@ -909,6 +958,11 @@ func ValidCode(code string) bool {
 // [BaseAlphabet], so this accepts the same strings as the package-level
 // [ValidCode]. For a custom alphabet it accepts the corresponding custom
 // character set.
+//
+// This method is seed-bound and requires a Generator. For a seedless format
+// check with the same options, use the package-level [ValidateCode] (or
+// [ValidateEnhancedCode] for the fixed Enhanced preset); package [ValidCode]
+// covers only the Basic default 4..12 format and default alphabet.
 func (g *Generator) ValidCode(code string) bool {
 	if g.features != nil {
 		return g.featureValidCode(code)
@@ -932,7 +986,8 @@ func validAgainst(code, alphabet string, minLength, maxLength int) bool {
 
 // Encode is a one-shot convenience wrapper that derives a default-format
 // generator from seed and encodes slot. It returns [ErrInvalidSeed] for
-// unusable seeds and [ErrExhausted] for out-of-range slots. Reuse a
+// unusable seeds and a *CodeError with Kind [CodeErrorKindExhausted] wrapping
+// [ErrExhausted] for out-of-range slots (see [Generator.EncodeSlot]). Reuse a
 // [Generator] for repeated calls.
 func Encode(seed string, slot int64) (string, error) {
 	generator, err := NewChecked(seed)
@@ -975,7 +1030,9 @@ func DecodeWithAlphabet(seed, alphabet, code string) (int64, error) {
 	return generator.DecodeSlot(code)
 }
 
-// EncodeWithOptions is a one-shot wrapper for custom alphabet/length options.
+// EncodeWithOptions is a one-shot wrapper for custom alphabet/length or
+// feature options. Out-of-range slots return the same *CodeError with Kind
+// [CodeErrorKindExhausted] as [Generator.EncodeSlot].
 func EncodeWithOptions(seed string, options Options, slot int64) (string, error) {
 	generator, err := NewWithOptions(seed, options)
 	if err != nil {
@@ -1041,7 +1098,9 @@ func (v *Validator) Alphabet() string {
 //
 // A well-formed code from a different seed with the same alphabet is
 // syntactically valid and decodes to a different slot; use component prefixes
-// or context to select the owning validator before calling Validate.
+// or context to select the owning validator before calling Validate. Enable the
+// optional short producer signature with a distinct producer key per
+// seed/component when cross-seed codes must be rejected.
 func (v *Validator) Validate(code string) (int64, error) {
 	return v.generator.DecodeSlot(code)
 }
@@ -1071,4 +1130,11 @@ func (v *Validator) Valid(code string) bool {
 
 // TotalSlots returns the number of addressable 1-based slots for this
 // generator's configured alphabet, length bounds, and optional features.
+//
+// The result is exact when the capacity fits in int64. When the capacity
+// exceeds int64 (for example Enhanced profile lengths up to 16), TotalSlots
+// returns 0: use [Generator.TotalSlotsBig], [Generator.TotalSlotsOverflowsInt64],
+// [Generator.MaxInt64Slot], or the [Generator.Format] TotalSlotsText /
+// [Format.TotalSlotsBig] helpers to obtain the exact capacity, and
+// [Generator.EncodeSlotBig]/[Generator.DecodeSlotBig] for the full slot range.
 func (g *Generator) TotalSlots() int64 { return g.total }

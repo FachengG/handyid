@@ -30,7 +30,7 @@ Java 绑定通过标准的 `java.lang.foreign` Foreign Function & Memory（FFM�
 - **离线与嵌入式 Java。** 手持和工业 Java 应用无法总是联网查询数据库来解析或校验 ID。
 - **跨平台偏差。** 在 Java 和后端服务中分别实现 ID 逻辑，容易产生互不兼容的编码。
 
-### 需求场景场景
+### 需求场景
 
 - 简短（默认 4 个字符）、无歧义、区分大小写的编码。
 - 无需数据库的确定性、无冲突、可逆的编码 ↔ 槽位映射。
@@ -39,19 +39,21 @@ Java 绑定通过标准的 `java.lang.foreign` Foreign Function & Memory（FFM�
 - 清晰的异常信息，包含用于手工录入提示的已配置字母表和长度范围。
 - 自定义字母表和长度范围（`1..32`，int64 安全），与存储的 ID 一起持久化。
 
-### 实践建议建议
+### 实践建议
 
 - **开局/贴标：** 使用组件种子对槽位编码，打印编码，并保存槽位 + 种子 + 字母表 +
   长度范围。
 - **手工录入：** 以 `trim = true` 调用 `validate`；捕获 `HandyIDException` 并向操作员
   展示其消息（其中包含允许的字母表）。
-- **稳定的组件种子：** 设备、订单、地块和巡检使用各自独立的种子；错误种子的编码不会
-  报错，而是解码为另一个槽位。
+- **稳定的组件种子：** 设备、订单、地块和巡检使用各自独立的种子。Seed 映射是命名空间
+  绑定，不是经过认证的绑定：另一个 Seed 的编码会解码为另一个槽位。若需拒绝跨 Seed
+  编码，请通过 Go API 或 CLI 使用可选短生产者签名，并按 Seed/组件使用独立密钥（此 Java
+  封装不提供生产者签名 API；参见[根 README](https://github.com/FachengG/handyid/blob/main/README.zh-CN.md#错误-seed-的编码与如何拒绝)）。
 - **跨语言一致性：** 相同的种子和格式可在 Go、Python、JavaScript/TypeScript、
   C#、C++、C、CLI 和 WASI 中工作，并由共享的黄金测试向量验证。
 
 ```java
-// 创建：种子 "42"、槽位 1 -> "y4PR"（打印到标签上）。
+// 创建：种子 "42"、槽位 1 -> "y4PR" (String)（打印到标签上）。
 String code = HandyID.encode("42", 1);
 
 // 之后手工录入：去除空白、校验，出错时显示允许的字符。
@@ -94,16 +96,16 @@ import handyid.HandyID;
 
 public class Main {
     public static void main(String[] args) {
-        String code = HandyID.encode("42", 1);      // "y4PR"
-        long slot = HandyID.decode("42", code);     // 1
-        String alphabet = HandyID.alphabet("42");   // n7RehD3arPTFt54fyHjJ
+        String code = HandyID.encode("42", 1);      // "y4PR" (String)
+        long slot = HandyID.decode("42", code);     // 1 (long)
+        String alphabet = HandyID.alphabet("42");   // "n7RehD3arPTFt54fyHjJ" (String)
 
         HandyID.ValidationResult checked =
-            HandyID.validate("42", "  y4PR\n", true); // ("y4PR", 1)
-        System.out.println(code + " " + slot + " " + checked.code() + " " + checked.slot());
+            HandyID.validate("42", "  y4PR\n", true); // ("y4PR", 1) (HandyID.ValidationResult)
+        System.out.println(code + " " + slot + " " + checked.code() + " " + checked.slot()); // "y4PR 1 y4PR 1" (String)
 
-        System.out.println(HandyID.valid("42", "Hae3"));   // true
-        System.out.println(HandyID.normalize(" 57DF\n")); // "57DF"
+        System.out.println(HandyID.valid("42", "Hae3"));   // true (boolean)
+        System.out.println(HandyID.normalize(" 57DF\n")); // "57DF" (String)
     }
 }
 ```
@@ -123,14 +125,29 @@ public class Main {
 
 Enhanced 模式：`HandyID.encodeWithFeatures(seed, slot, null, 0, 0, HandyID.ENHANCED_SETTINGS)`。
 
-Cryptographic 模式：`HandyID.structureSeed(masterHex, null, 0, 0, HandyID.CRYPTOGRAPHIC_SETTINGS)`，再用 `HandyID.seedEncode(structuredSeed, slot)` / `seedDecode`；要求高熵 Structured Seed。示例：`HandyID.seedEncode(HandyID.structureSeed("000102030405060708090a0b0c0d0e0f", null, 0, 0, HandyID.CRYPTOGRAPHIC_SETTINGS), 1)` 返回 `"PTPHtneHR3j3"`。 使用高熵 Structured Seed 且域足够大时，Cryptographic 模式 ID 可在应用自行实现授权、过期/撤销与密钥轮换的前提下用作令牌类不透明标识符。
+Cryptographic 模式：`HandyID.structureSeed(master, null, 0, 0, HandyID.CRYPTOGRAPHIC_SETTINGS)`，再用 `HandyID.seedEncode(structuredSeed, slot)` / `seedDecode`；要求高熵 Structured Seed。示例：`String master = "000102030405060708090a0b0c0d0e0f";` 与 `String structured = HandyID.structureSeed(master, null, 0, 0, HandyID.CRYPTOGRAPHIC_SETTINGS);`，然后 `HandyID.seedEncode(structured, 1)` 返回 `"PTPHtneHR3j3"` (String)。 使用高熵 Structured Seed 且域足够大时，Cryptographic 模式 ID 可在应用自行实现授权、过期/撤销与密钥轮换的前提下用作令牌类不透明标识符。
 
 ### 功能示例
 
 ```java
+// 基础短 ID（所有可选功能关闭）：4 个字符。
+String basic = HandyID.encode("42", 1);                                   // "y4PR" (String)
+
+// 仅校验和：默认范围 4–12 意味着 3 个数据字符 + 1 个校验和字符。
+String checksum = HandyID.encodeWithFeatures("42", 1, null, 0, 0,
+        HandyID.CHECKSUM_SETTINGS);                                       // "43Ra" (String)
+
+// 校验和与基础 4 字符数据部分对齐。
+String aligned = HandyID.encodeWithFeatures("42", 1, null, 5, 13,
+        HandyID.CHECKSUM_SETTINGS);                                       // "y4PRf" (String)
+
+// Enhanced：校验和 + 禁止相邻相同字符。
+String enhanced = HandyID.encodeWithFeatures("42", 1, null, 0, 0,
+        HandyID.ENHANCED_SETTINGS);                                       // "r4JF" (String)
+
 String seed = "use-a-high-entropy-seed";
-String code = HandyID.encodeWithFeatures(seed, 1, null, 0, 0, HandyID.ENHANCED_SETTINGS);
-long slot = HandyID.decodeWithFeatures(seed, code, null, 0, 0, HandyID.ENHANCED_SETTINGS);
+String code = HandyID.encodeWithFeatures(seed, 1, null, 0, 0, HandyID.ENHANCED_SETTINGS); // "JD4H" (String)
+long slot = HandyID.decodeWithFeatures(seed, code, null, 0, 0, HandyID.ENHANCED_SETTINGS); // 1 (long)
 if (slot != 1 || !HandyID.validCodeWithFeatures(code, null, 0, 0, HandyID.ENHANCED_SETTINGS)) {
     throw new IllegalStateException("round-trip failed");
 }
@@ -138,7 +155,8 @@ if (!HandyID.suggestCorrectionsJSON(code, null, 0, 0, HandyID.ENHANCED_SETTINGS,
         .contains("\"VALID\"")) {
     throw new IllegalStateException("expected valid code");
 }
-String structured = HandyID.structureSeed("0123456789abcdef", null, 0, 0,
+String material = "0123456789abcdef";
+String structured = HandyID.structureSeed(material, null, 0, 0,
         HandyID.ENHANCED_SETTINGS);
 HandyID.Ed25519KeyPair keys = HandyID.keygen();
 String signed = HandyID.seedSign(structured, keys.privateKey(), "device-key");
@@ -214,56 +232,66 @@ if (HandyID.seedDecode(signed, HandyID.seedEncode(signed, 42)) != 42) {
 import handyid.HandyID;
 
 // 默认字母表（种子 42）
-HandyID.alphabet("42");                    // n7RehD3arPTFt54fyHjJ
-HandyID.encode("42", 1);                   // y4PR
-HandyID.encode("42", 42);                  // JaD3
-HandyID.encode("42", 160000);              // fDjP
-HandyID.encode("42", 160001);              // y4hPR
-HandyID.encode("42", 4311578947360000L);   // TtaTfDy5eejP
+HandyID.alphabet("42");                    // "n7RehD3arPTFt54fyHjJ" (String)
+HandyID.encode("42", 1);                   // "y4PR" (String)
+HandyID.encode("42", 42);                  // "JaD3" (String)
+HandyID.encode("42", 160000);              // "fDjP" (String)
+HandyID.encode("42", 160001);              // "y4hPR" (String)
+HandyID.encode("42", 4311578947360000L);   // "TtaTfDy5eejP" (String)
 
 // 十六进制字母表
-HandyID.alphabet("42", "0123456789ABCDEF");                    // 46213DCBA87590EF
-HandyID.encode("42", 1, "0123456789ABCDEF");                   // 6E3C
-HandyID.encode("42", 42, "0123456789ABCDEF");                  // 3137
-HandyID.decode("42", "3137", "0123456789ABCDEF");              // 42
-HandyID.encode("42", 300239975153664L, "0123456789ABCDEF");    // C52F865344E6
-HandyID.totalSlots("0123456789ABCDEF");                        // 300239975153664
+String hexAlphabet = "0123456789ABCDEF";
+HandyID.alphabet("42", hexAlphabet);                    // "46213DCBA87590EF" (String)
+HandyID.encode("42", 1, hexAlphabet);                   // "6E3C" (String)
+HandyID.encode("42", 42, hexAlphabet);                  // "3137" (String)
+HandyID.decode("42", "3137", hexAlphabet);              // 42 (long)
+HandyID.encode("42", 300239975153664L, hexAlphabet);    // "C52F865344E6" (String)
+HandyID.totalSlots(hexAlphabet);                        // 300239975153664 (long)
 
 // 二进制字母表
-HandyID.encode("42", 42, "01");            // 11111
-HandyID.encode("42", 8176, "01");          // 010001100001
-HandyID.totalSlots("01");                  // 8176
+String binaryAlphabet = "01";
+HandyID.encode("42", 42, binaryAlphabet);            // "11111" (String)
+HandyID.encode("42", 8176, binaryAlphabet);          // "010001100001" (String)
+HandyID.totalSlots(binaryAlphabet);                  // 8176 (long)
 
 // 默认字母表 + 长度范围
-HandyID.encode("42", 1, null, 2, 4);       // 4R
-HandyID.encode("42", 42, null, 2, 4);      // 54
-HandyID.encode("42", 400, null, 2, 4);     // DP
-HandyID.encode("42", 401, null, 2, 4);     // 43R
-HandyID.encode("42", 168400, null, 2, 4);  // fDjP
-HandyID.totalSlots(null, 2, 4);            // 168400
-HandyID.validate("42", "  4R ", true, null, 2, 4); // ValidationResult[code=4R, slot=1]
+HandyID.encode("42", 1, null, 2, 4);       // "4R" (String)
+HandyID.encode("42", 42, null, 2, 4);      // "54" (String)
+HandyID.encode("42", 400, null, 2, 4);     // "DP" (String)
+HandyID.encode("42", 401, null, 2, 4);     // "43R" (String)
+HandyID.encode("42", 168400, null, 2, 4);  // "fDjP" (String)
+HandyID.totalSlots(null, 2, 4);            // 168400 (long)
+HandyID.validate("42", "  4R ", true, null, 2, 4); // ValidationResult[code=4R, slot=1] (HandyID.ValidationResult)
 
 // 自定义字母表 + 自定义长度
-HandyID.encode("42", 42, "0123456789ABCDEF", 2, 4); // DC
-HandyID.encode("42", 257, "0123456789ABCDEF", 2, 4); // EBC
-HandyID.encode("42", 69888, "0123456789ABCDEF", 2, 4); // 86E6
-HandyID.totalSlots("0123456789ABCDEF", 2, 4);       // 69888
+HandyID.encode("42", 42, hexAlphabet, 2, 4); // "DC" (String)
+HandyID.encode("42", 257, hexAlphabet, 2, 4); // "EBC" (String)
+HandyID.encode("42", 69888, hexAlphabet, 2, 4); // "86E6" (String)
+HandyID.totalSlots(hexAlphabet, 2, 4);       // 69888 (long)
 
 // 错误
 try {
-    HandyID.encode("42", 1, "aab");        // invalid_alphabet
+    HandyID.encode("42", 1, "aab");        // throws HandyIDException; errorCode() == "invalid_alphabet" (String)
 } catch (HandyID.HandyIDException e) {
-    System.out.println(e.errorCode());     // invalid_alphabet
+    System.out.println(e.errorCode());     // "invalid_alphabet" (String)
 }
 try {
-    HandyID.encode("42", 1, null, 5, 3);   // invalid_length
+    HandyID.encode("42", 1, null, 5, 3);   // throws HandyIDException; errorCode() == "invalid_length" (String)
 } catch (HandyID.HandyIDException e) {
-    System.out.println(e.errorCode());     // invalid_length
+    System.out.println(e.errorCode());     // "invalid_length" (String)
 }
 ```
 
-错误的种子不会被检测出来：另一个种子的格式合法编码会解码为不同的槽位。请按组件上下文
-路由编码，并将种子 + 字母表 + 长度范围与存储的 ID 一起持久化。
+Seed 映射是命名空间绑定，不是经过认证的绑定：另一个 Seed 的格式合法编码在当前 Seed
+下会解码为另一个槽位，格式/checksum 校验不能证明 Seed 来源。请按组件上下文路由编码，
+并将种子 + 字母表 + 长度范围与存储的 ID 一起持久化。若必须拒绝来自其他组件/Seed 的
+编码，请使用可选短生产者签名，并为每个 Seed/组件使用独立的生产者密钥（错误密钥或被篡改
+的 tag 会以 `id_signature_verification_failed` 失败）；checksum 与 Seed 无关，多个 Seed
+共用同一密钥时错误 Seed 的编码仍会验签成功并解码为另一个槽位。此 Java 封装不提供生产者
+签名 API——请使用 Go API（`Options.Signature`、`SignSlot`/`VerifySignedID`）或 CLI
+（`-producer-key`）。4 位 tag 是轻量级在线检查；离线验证需要至少 128 bit tag 熵
+（base 20 下为 30 位），或使用由可信公钥验证的 Ed25519 签名 Structured Seed 来验证 Seed
+来源。参见[根 README](https://github.com/FachengG/handyid/blob/main/README.zh-CN.md#错误-seed-的编码与如何拒绝)。
 
 ## 完整 API 示例（所有暴露的 Java 符号）
 
@@ -273,58 +301,59 @@ import handyid.HandyID;
 public class Examples {
     public static void main(String[] args) {
         // 常量
-        System.out.println(HandyID.FORMAT_VERSION); // 1
-        System.out.println(HandyID.MIN_LENGTH);     // 4
-        System.out.println(HandyID.MAX_LENGTH);     // 12
-        System.out.println(HandyID.TOTAL_SLOTS);    // 4311578947360000
-        System.out.println(HandyID.BASE_ALPHABET);  // 3457DFHJPRTaefhjnrty
+        String hexAlphabet = "0123456789ABCDEF";
+        System.out.println(HandyID.FORMAT_VERSION); // 1 (int)
+        System.out.println(HandyID.MIN_LENGTH);     // 4 (int)
+        System.out.println(HandyID.MAX_LENGTH);     // 12 (int)
+        System.out.println(HandyID.TOTAL_SLOTS);    // 4311578947360000 (long)
+        System.out.println(HandyID.BASE_ALPHABET);  // "3457DFHJPRTaefhjnrty" (String)
 
         // 辅助函数
-        System.out.println(HandyID.normalize(" 57DF\n"));     // 57DF
-        System.out.println(HandyID.validateSeed("42"));      // true
-        System.out.println(HandyID.validateSeed("   "));     // false
-        System.out.println(HandyID.validCode("y4PR"));       // true
-        System.out.println(HandyID.validCode("579d"));       // false
+        System.out.println(HandyID.normalize(" 57DF\n"));     // "57DF" (String)
+        System.out.println(HandyID.validateSeed("42"));      // true (boolean)
+        System.out.println(HandyID.validateSeed("   "));     // false (boolean)
+        System.out.println(HandyID.validCode("y4PR"));       // true (boolean)
+        System.out.println(HandyID.validCode("579d"));       // false (boolean)
 
         // 字母表重载
-        System.out.println(HandyID.alphabet("42"));                       // n7RehD3arPTFt54fyHjJ
-        System.out.println(HandyID.alphabet("42", "0123456789ABCDEF"));   // 46213DCBA87590EF
-        System.out.println(HandyID.alphabet("42", null, 2, 4));           // n7RehD3arPTFt54fyHjJ
+        System.out.println(HandyID.alphabet("42"));                       // "n7RehD3arPTFt54fyHjJ" (String)
+        System.out.println(HandyID.alphabet("42", hexAlphabet));          // "46213DCBA87590EF" (String)
+        System.out.println(HandyID.alphabet("42", null, 2, 4));           // "n7RehD3arPTFt54fyHjJ" (String)
 
         // 编码 / 解码重载
-        System.out.println(HandyID.encode("42", 1));                      // y4PR
-        System.out.println(HandyID.encode("42", 42));                     // JaD3
-        System.out.println(HandyID.encode("42", 42, "0123456789ABCDEF")); // 3137
-        System.out.println(HandyID.encode("42", 1, null, 2, 4));          // 4R
-        System.out.println(HandyID.encode("42", 42, "0123456789ABCDEF", 2, 4)); // DC
-        System.out.println(HandyID.decode("42", "y4PR"));                 // 1
-        System.out.println(HandyID.decode("42", "3137", "0123456789ABCDEF")); // 42
-        System.out.println(HandyID.decode("42", "4R", null, 2, 4));       // 1
-        System.out.println(HandyID.decode("42", "DC", "0123456789ABCDEF", 2, 4)); // 42
+        System.out.println(HandyID.encode("42", 1));                      // "y4PR" (String)
+        System.out.println(HandyID.encode("42", 42));                     // "JaD3" (String)
+        System.out.println(HandyID.encode("42", 42, hexAlphabet));        // "3137" (String)
+        System.out.println(HandyID.encode("42", 1, null, 2, 4));          // "4R" (String)
+        System.out.println(HandyID.encode("42", 42, hexAlphabet, 2, 4));  // "DC" (String)
+        System.out.println(HandyID.decode("42", "y4PR"));                 // 1 (long)
+        System.out.println(HandyID.decode("42", "3137", hexAlphabet));    // 42 (long)
+        System.out.println(HandyID.decode("42", "4R", null, 2, 4));       // 1 (long)
+        System.out.println(HandyID.decode("42", "DC", hexAlphabet, 2, 4)); // 42 (long)
 
         // 校验 / valid 重载
         HandyID.ValidationResult result = HandyID.validate("42", "  y4PR\n", true);
-        System.out.println(result.code() + " " + result.slot()); // y4PR 1
-        System.out.println(HandyID.validate("42", "y4PR").slot()); // 1
-        System.out.println(HandyID.validate("42", " 4R ", true, null, 2, 4).slot()); // 1
-        System.out.println(HandyID.valid("42", "Hae3"));                    // true
-        System.out.println(HandyID.valid("42", "Hae3", false));             // true
-        System.out.println(HandyID.valid("42", "DC", false, "0123456789ABCDEF", 2, 4)); // true
-        System.out.println(HandyID.valid("42", "579d"));                    // false
+        System.out.println(result.code() + " " + result.slot()); // "y4PR 1" (String)
+        System.out.println(HandyID.validate("42", "y4PR").slot()); // 1 (long)
+        System.out.println(HandyID.validate("42", " 4R ", true, null, 2, 4).slot()); // 1 (long)
+        System.out.println(HandyID.valid("42", "Hae3"));                    // true (boolean)
+        System.out.println(HandyID.valid("42", "Hae3", false));             // true (boolean)
+        System.out.println(HandyID.valid("42", "DC", false, hexAlphabet, 2, 4)); // true (boolean)
+        System.out.println(HandyID.valid("42", "579d"));                    // false (boolean)
 
         // totalSlots 重载
-        System.out.println(HandyID.totalSlots());                            // 4311578947360000
-        System.out.println(HandyID.totalSlots("0123456789ABCDEF"));          // 300239975153664
-        System.out.println(HandyID.totalSlots(null, 2, 4));                  // 168400
-        System.out.println(HandyID.totalSlots("0123456789ABCDEF", 2, 4));    // 69888
+        System.out.println(HandyID.totalSlots());                            // 4311578947360000 (long)
+        System.out.println(HandyID.totalSlots(hexAlphabet));                 // 300239975153664 (long)
+        System.out.println(HandyID.totalSlots(null, 2, 4));                  // 168400 (long)
+        System.out.println(HandyID.totalSlots(hexAlphabet, 2, 4));           // 69888 (long)
 
         // 通过 HandyIDException.errorCode() 查看每种错误码
         Runnable[] errors = {
-            () -> HandyID.encode("   ", 1),                    // invalid_seed
-            () -> HandyID.encode("42", 1, "aab"),              // invalid_alphabet
-            () -> HandyID.encode("42", 1, null, 5, 3),         // invalid_length
-            () -> HandyID.encode("42", 0, null, 2, 4),         // exhausted
-            () -> HandyID.decode("42", "579d"),                // invalid_code
+            () -> HandyID.encode("   ", 1),                    // throws HandyIDException; errorCode() == "invalid_seed" (String)
+            () -> HandyID.encode("42", 1, "aab"),              // throws HandyIDException; errorCode() == "invalid_alphabet" (String)
+            () -> HandyID.encode("42", 1, null, 5, 3),         // throws HandyIDException; errorCode() == "invalid_length" (String)
+            () -> HandyID.encode("42", 0, null, 2, 4),         // throws HandyIDException; errorCode() == "exhausted" (String)
+            () -> HandyID.decode("42", "579d"),                // throws HandyIDException; errorCode() == "invalid_code" (String)
         };
         for (Runnable action : errors) {
             try {

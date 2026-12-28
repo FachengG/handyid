@@ -567,18 +567,18 @@ func ValidateChecksum(code string, options Options) (ChecksumValidation, error) 
 		return result, err
 	}
 	result.ChecksumVersion = config.checksumVersion
-	if len(code) < minLength || len(code) > maxLength {
-		return result, fmt.Errorf("%w: length %d is outside the allowed range %d..%d",
-			ErrInvalidLength, len(code), minLength, maxLength)
-	}
 	alphabet := options.Alphabet
 	if alphabet == "" {
 		alphabet = BaseAlphabet
 	}
+	if len(code) < minLength || len(code) > maxLength {
+		return result, newCodeError(CodeErrorKindLength, fmt.Errorf("%w: length %d is outside the allowed range %d..%d",
+			ErrInvalidLength, len(code), minLength, maxLength), alphabet, minLength, maxLength)
+	}
 	for i := 0; i < len(code); i++ {
 		if strings.IndexByte(alphabet, code[i]) < 0 {
-			return result, fmt.Errorf("%w: character %q at position %d is not in the allowed alphabet %s",
-				ErrInvalidCharacter, code[i], i+1, alphabet)
+			return result, newCharacterCodeError(fmt.Errorf("%w: character %q at position %d is not in the allowed alphabet %s",
+				ErrInvalidCharacter, code[i], i+1, alphabet), code, alphabet, i+1, code[i], minLength, maxLength)
 		}
 	}
 	result.Data = code[:len(code)-1]
@@ -586,7 +586,7 @@ func ValidateChecksum(code string, options Options) (ChecksumValidation, error) 
 	result.DataLength = len(result.Data)
 	result.ChecksumOK = config.checksum.verify([]byte(code))
 	if !result.ChecksumOK {
-		return result, ErrChecksumMismatch
+		return result, newChecksumCodeError(ErrChecksumMismatch, alphabet, minLength, maxLength, config.checksumVersion)
 	}
 	result.Valid = true
 	return result, nil
@@ -649,6 +649,12 @@ type FormatValidation struct {
 // feature checks (checksum and readability) without requiring or using a
 // seed. Feature-disabled Options validate the original format v1 length and
 // alphabet only.
+//
+// Validation checks run in this order and stop at the first failure: length,
+// character, checksum (when enabled), readability (when enabled). Failures
+// return a *CodeError whose Kind identifies the failing stage; readability and
+// character errors also report the 1-based byte Position, offending Character
+// byte, and decoded CharacterRune when the input is valid UTF-8.
 func ValidateCode(code string, options Options) (FormatValidation, error) {
 	result := FormatValidation{Code: code, Length: len(code), ReadabilityOK: true}
 	if !featureOptionsEnabled(options) {
@@ -661,13 +667,15 @@ func ValidateCode(code string, options Options) (FormatValidation, error) {
 			return result, err
 		}
 		if len(code) < minLength || len(code) > maxLength {
-			return result, fmt.Errorf("%w: length %d is outside the allowed range %d..%d",
+			cause := fmt.Errorf("%w: length %d is outside the allowed range %d..%d",
 				ErrInvalidLength, len(code), minLength, maxLength)
+			return result, newCodeError(CodeErrorKindLength, cause, alphabet, minLength, maxLength)
 		}
 		for i := 0; i < len(code); i++ {
 			if strings.IndexByte(alphabet, code[i]) < 0 {
-				return result, fmt.Errorf("%w: character %q at position %d is not in the allowed alphabet %s",
+				cause := fmt.Errorf("%w: character %q at position %d is not in the allowed alphabet %s",
 					ErrInvalidCharacter, code[i], i+1, alphabet)
+				return result, newCharacterCodeError(cause, code, alphabet, i+1, code[i], minLength, maxLength)
 			}
 		}
 		result.Valid = true
@@ -682,13 +690,15 @@ func ValidateCode(code string, options Options) (FormatValidation, error) {
 		alphabet = BaseAlphabet
 	}
 	if len(code) < minLength || len(code) > maxLength {
-		return result, fmt.Errorf("%w: length %d is outside the allowed range %d..%d",
+		cause := fmt.Errorf("%w: length %d is outside the allowed range %d..%d",
 			ErrInvalidLength, len(code), minLength, maxLength)
+		return result, newCodeError(CodeErrorKindLength, cause, alphabet, minLength, maxLength)
 	}
 	for i := 0; i < len(code); i++ {
 		if strings.IndexByte(alphabet, code[i]) < 0 {
-			return result, fmt.Errorf("%w: character %q at position %d is not in the allowed alphabet %s",
+			cause := fmt.Errorf("%w: character %q at position %d is not in the allowed alphabet %s",
 				ErrInvalidCharacter, code[i], i+1, alphabet)
+			return result, newCharacterCodeError(cause, code, alphabet, i+1, code[i], minLength, maxLength)
 		}
 	}
 	if config.checksumEnabled {
@@ -698,7 +708,7 @@ func ValidateCode(code string, options Options) (FormatValidation, error) {
 		result.DataLength = len(result.Data)
 		result.ChecksumOK = config.checksum.verify([]byte(code))
 		if !result.ChecksumOK {
-			return result, ErrChecksumMismatch
+			return result, newChecksumCodeError(fmt.Errorf("%w", ErrChecksumMismatch), alphabet, minLength, maxLength, config.checksumVersion)
 		}
 	} else {
 		result.Data = code
@@ -711,7 +721,7 @@ func ValidateCode(code string, options Options) (FormatValidation, error) {
 		}
 		if err := config.readability.check([]byte(result.Data), checksumByte); err != nil {
 			result.ReadabilityOK = false
-			return result, err
+			return result, newReadabilityCodeError(err, code, alphabet, minLength, maxLength)
 		}
 	}
 	result.Valid = true

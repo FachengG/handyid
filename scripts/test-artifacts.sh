@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
-VERSION="${VERSION:-1.0.8}"
+VERSION="${VERSION:-1.0.9}"
 VERSION="${VERSION#v}"
 VECTORS="$ROOT/testdata/format_v1_vectors.json"
 TMP="$(mktemp -d)"

@@ -4,7 +4,7 @@
 # to package a cross-built library (for example linux-arm64 from an amd64 runner).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-1.0.8}"
+VERSION="${VERSION:-1.0.9}"
 VERSION="${VERSION#v}"
 GO="${GO:-go}"
 GOOS="${GOOS:-$("$GO" env GOOS)}"
@@ -20,8 +20,8 @@ if [ -z "${PYTHON_PLATFORM_TAG:-}" ]; then
   case "$GOOS-$GOARCH" in
     darwin-arm64) PYTHON_PLATFORM_TAG="macosx_11_0_arm64" ;;
     darwin-amd64) PYTHON_PLATFORM_TAG="macosx_10_15_x86_64" ;;
-    linux-amd64) PYTHON_PLATFORM_TAG="manylinux_2_39_x86_64" ;;
-    linux-arm64) PYTHON_PLATFORM_TAG="manylinux_2_39_aarch64" ;;
+    linux-amd64) PYTHON_PLATFORM_TAG="manylinux_2_28_x86_64" ;;
+    linux-arm64) PYTHON_PLATFORM_TAG="manylinux_2_28_aarch64" ;;
     windows-amd64) PYTHON_PLATFORM_TAG="win_amd64" ;;
     windows-arm64) PYTHON_PLATFORM_TAG="win_arm64" ;;
     *) PYTHON_PLATFORM_TAG="any" ;;

@@ -307,3 +307,171 @@ func ValidateSeed(seed string) error { return core.ValidateSeed(seed) }
 func CapacityForOptions128(options Options) (Int128, error) {
 	return core.CapacityForOptions128(options)
 }
+
+const (
+	BasicMinLength    = core.BasicMinLength
+	BasicMaxLength    = core.BasicMaxLength
+	EnhancedMinLength = core.EnhancedMinLength
+	EnhancedMaxLength = core.EnhancedMaxLength
+	SeedKindInvalid   = core.SeedKindInvalid
+)
+
+// BasicTotalSlots is the number of addressable 1-based slots for the Basic
+// profile: [BaseAlphabet] with [BasicMinLength]..[BasicMaxLength] bounds. It is
+// a compile-time constant equal to 4311578947360000 and must equal
+// [TotalSlots] (computed at package initialization); tests enforce that
+// equality. Do not confuse it with a per-generator capacity; custom alphabets,
+// length bounds, and optional features compute their own capacity.
+const BasicTotalSlots = core.BasicTotalSlots
+
+var (
+	ErrPlainSeedRequired = core.ErrPlainSeedRequired
+	ErrSeedWhitespace    = core.ErrSeedWhitespace
+)
+
+type SeedInfo = core.SeedInfo
+
+func NormalizeSeed(seed string) string { return core.NormalizeSeed(seed) }
+
+// ValidatePlainSeed checks that seed is a usable plain Basic seed. Errors wrap
+// [ErrPlainSeedRequired] or [ErrSeedWhitespace] with migration hints; test
+// them with errors.Is.
+func ValidatePlainSeed(seed string) error { return core.ValidatePlainSeed(seed) }
+
+// NewPlainChecked creates a Basic generator from a plain seed, rejecting
+// whitespace-padded and Structured Seed shapes; ValidatePlainSeed hints are
+// propagated unchanged.
+func NewPlainChecked(seed string) (*Generator, error) { return core.NewPlainChecked(seed) }
+
+func GeneratePlainSeed() (string, error) { return core.GeneratePlainSeed() }
+
+// InspectSeed classifies a seed without returning seed material; unlike
+// [ParseSeed], it returns diagnostic metadata even on error. See [SeedInfo]
+// for PlainReady, feature flags, and exact capacity fields.
+func InspectSeed(value string) (SeedInfo, error) { return core.InspectSeed(value) }
+
+// WidthSegment describes one configured total ID length segment and its exact
+// capacity and (for non-cryptographic formats) inclusive 1-based slot bounds.
+type WidthSegment = core.WidthSegment
+
+// CodeError is a structured invalid-code error that preserves legacy error
+// text and errors.Is sentinel behavior while exposing Kind and context fields.
+type CodeError = core.CodeError
+
+const (
+	CodeErrorKindLength      = core.CodeErrorKindLength
+	CodeErrorKindCharacter   = core.CodeErrorKindCharacter
+	CodeErrorKindChecksum    = core.CodeErrorKindChecksum
+	CodeErrorKindReadability = core.CodeErrorKindReadability
+	CodeErrorKindExhausted   = core.CodeErrorKindExhausted
+)
+
+// ErrSequentialSlotOrderUnavailable is returned by sequential slot-width
+// helpers when Cryptographic mode is active.
+var ErrSequentialSlotOrderUnavailable = core.ErrSequentialSlotOrderUnavailable
+
+// WidthSegments returns exact per-width capacity segments for options. Width
+// is the configured total ID length (including checksum, excluding producer
+// signature tag). FirstSlot/LastSlot are nil in Cryptographic mode.
+func WidthSegments(options Options) ([]WidthSegment, error) {
+	return core.WidthSegments(options)
+}
+
+// CapacityAtWidth returns the exact number of valid IDs at the configured
+// total ID width for options.
+func CapacityAtWidth(options Options, width int) (*big.Int, error) {
+	return core.CapacityAtWidth(options, width)
+}
+
+// CapacityAtWidthInt64 returns the exact number of valid IDs at the configured
+// total ID width for options as an int64. Width includes the checksum character
+// when enabled and excludes any producer signature tag. A capacity above int64
+// returns an error wrapping [ErrCapacityOverflow]; an out-of-range width
+// returns an error wrapping [ErrInvalidLength].
+func CapacityAtWidthInt64(options Options, width int) (int64, error) {
+	return core.CapacityAtWidthInt64(options, width)
+}
+
+var ErrSignatureNotPresent = core.ErrSignatureNotPresent
+var ErrSignatureKeyIDMismatch = core.ErrSignatureKeyIDMismatch
+var ErrEmptySignatureKeyID = core.ErrEmptySignatureKeyID
+var ErrNotStructuredSeed = core.ErrNotStructuredSeed
+
+// OptionsConflictError describes a mismatch between a Structured Seed's stored
+// canonical configuration and caller-supplied Options. It wraps
+// [ErrStructuredSeedOptionsConflict] for errors.Is and exposes SeedProfile,
+// OptionsProfile, and deterministic Differences for diagnostics.
+type OptionsConflictError = core.OptionsConflictError
+
+// GenerateSignedStructuredSeed generates a new Structured Seed for options, a
+// fresh Ed25519 key pair, and signs the seed with that key pair using the
+// public-key fingerprint as the signature Key ID.
+//
+// The returned private key is caller-owned secret material; clear it after use.
+// Use [GenerateSignedStructuredSeedString] when the private key is not needed.
+func GenerateSignedStructuredSeed(options Options) (*StructuredSeed, ed25519.PrivateKey, ed25519.PublicKey, string, error) {
+	return core.GenerateSignedStructuredSeed(options)
+}
+
+// GenerateSignedStructuredSeedString generates a new Structured Seed for
+// options, signs it with a fresh Ed25519 key pair using the public-key
+// fingerprint as the signature Key ID, and returns the serialized Structured
+// Seed string, the encoded public key (see [EncodeEd25519PublicKey]), and the
+// Key ID. The temporary private key is cleared before returning.
+func GenerateSignedStructuredSeedString(options Options) (structured, encodedPublicKey, keyID string, err error) {
+	return core.GenerateSignedStructuredSeedString(options)
+}
+
+// GenerateSignedStructuredSeedWithKey generates a new Structured Seed for
+// options and signs it with the caller-supplied Ed25519 private key and Key ID.
+// An empty keyID returns an error wrapping [ErrEmptySignatureKeyID].
+func GenerateSignedStructuredSeedWithKey(options Options, privateKey ed25519.PrivateKey, keyID string) (*StructuredSeed, error) {
+	return core.GenerateSignedStructuredSeedWithKey(options, privateKey, keyID)
+}
+
+// ParseVerifiedStructuredSeed parses value and strictly verifies its Ed25519
+// signature under publicKey. When one or more expectedKeyID values are given,
+// the signature's bound Key ID must equal at least one of them (any-of match,
+// supporting key rotation). Passing no expectedKeyID disables the Key ID check;
+// passing "" explicitly matches only an empty bound Key ID. Errors preserve
+// the underlying sentinels and include verification state/reason details.
+func ParseVerifiedStructuredSeed(value string, publicKey ed25519.PublicKey, expectedKeyID ...string) (*StructuredSeed, error) {
+	return core.ParseVerifiedStructuredSeed(value, publicKey, expectedKeyID...)
+}
+
+// ValidateEnhancedCode validates a code under the fixed Enhanced profile
+// without a seed (see [ValidateCode] and [EnhancedOptions]). It does not trim
+// surrounding whitespace; use [ValidateEnhancedCodeNormalized] for raw user
+// input.
+func ValidateEnhancedCode(code string) (FormatValidation, error) {
+	return core.ValidateEnhancedCode(code)
+}
+
+// ValidEnhancedCode reports whether code is valid under the fixed Enhanced
+// profile without a seed. It does not trim surrounding whitespace; use
+// [ValidEnhancedCodeNormalized] for raw user input.
+func ValidEnhancedCode(code string) bool { return core.ValidEnhancedCode(code) }
+
+// ValidateEnhancedCodeNormalized trims surrounding whitespace (case is
+// preserved) and validates the result under the fixed Enhanced profile.
+func ValidateEnhancedCodeNormalized(code string) (FormatValidation, error) {
+	return core.ValidateEnhancedCodeNormalized(code)
+}
+
+// ValidEnhancedCodeNormalized reports whether code is valid under the fixed
+// Enhanced profile after trimming surrounding whitespace.
+func ValidEnhancedCodeNormalized(code string) bool {
+	return core.ValidEnhancedCodeNormalized(code)
+}
+
+// ValidateCodeNormalized trims surrounding whitespace before validating with
+// [ValidateCode]; case is preserved.
+func ValidateCodeNormalized(code string, options Options) (FormatValidation, error) {
+	return core.ValidateCodeNormalized(code, options)
+}
+
+// ValidCodeNormalized reports whether code is valid for options after trimming
+// surrounding whitespace; case is preserved.
+func ValidCodeNormalized(code string, options Options) bool {
+	return core.ValidCodeNormalized(code, options)
+}

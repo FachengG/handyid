@@ -41,7 +41,7 @@
 - **服务之间的偏差。** 在 Python 和后端 Go（或其他语言）服务中分别实现 ID 逻辑，
   容易产生跨组件无法校验的编码。
 
-### 需求场景场景
+### 需求场景
 
 - 简短（默认 4 个字符）、无歧义、区分大小写的编码。
 - 无需数据库的确定性、无冲突、可逆的编码 ↔ 槽位映射。
@@ -53,14 +53,16 @@
   架构识别仅使用 `sys.platform`、`os.uname()` 与环境变量回退。这可减小漏洞面，并避免
   包安全扫描器报告 shell 访问能力。
 
-### 实践建议建议
+### 实践建议
 
 - **开局/贴标：** 使用组件种子对槽位编码，打印编码，并保存槽位 + 种子 + 字母表 +
   长度范围。
 - **手工录入：** 调用 `validate(value, trim=True)`；捕获 `InvalidCodeError` 并展示其
   消息（包括允许的字母表），方便操作员纠正输入。
-- **按组件隔离种子：** 设备、订单、地块和巡检使用各自独立的稳定种子；错误种子的编码
-  不会报错，而是解码为另一个槽位。
+- **按组件隔离种子：** 设备、订单、地块和巡检使用各自独立的稳定种子。Seed 映射是
+  命名空间绑定，不是经过认证的绑定：另一个 Seed 的编码会解码为另一个槽位。若需拒绝
+  跨 Seed 编码，请通过 Go API 或 CLI 使用可选短生产者签名，并按 Seed/组件使用独立密钥
+  （此 Python 封装不提供生产者签名 API；参见[根 README](https://github.com/FachengG/handyid/blob/main/README.zh-CN.md#错误-seed-的编码与如何拒绝)）。
 - **跨语言一致性：** 相同的种子和格式可在 Go、JS/TS、Java、C#、C/C++、CLI 和 WASI 中
   工作，并由共享的黄金测试向量验证。
 
@@ -68,11 +70,11 @@
 from handyid import HandyID, InvalidCodeError
 
 h = HandyID("42")                      # 组件种子，保持稳定
-code = h.encode(1)                     # "y4PR" —— 打印到标签上
+code = h.encode(1)                     # "y4PR" (str) —— 打印到标签上
 
 # 之后手工录入：去除空白、校验，出错时显示允许的字符。
 try:
-    result = h.validate("  y4PR\n", trim=True)  # ValidationResult(code='y4PR', slot=1)
+    result = h.validate("  y4PR\n", trim=True)  # ValidationResult(code='y4PR', slot=1) (ValidationResult)
 except InvalidCodeError as error:
     print(error)                       # 列出允许的字母表和长度范围
 ```
@@ -109,15 +111,15 @@ pip install handyid
 ```python
 from handyid import HandyID, encode, decode, validate, valid, total_slots
 
-code = encode("42", 1)                    # "y4PR"
-slot = decode("42", code)                 # 1
+code = encode("42", 1)                    # "y4PR" (str)
+slot = decode("42", code)                 # 1 (int)
 
 validator = HandyID("42")
 normalized, slot = validator.validate("  y4PR\n", trim=True)
-print(normalized, slot)                   # y4PR 1
-print(validator.valid("Hae3"))            # True
-print(validator.alphabet())               # n7RehD3arPTFt54fyHjJ
-print(total_slots())                      # 4311578947360000
+print(normalized, slot)                   # y4PR 1 (str, int)
+print(validator.valid("Hae3"))            # True (bool)
+print(validator.alphabet())               # "n7RehD3arPTFt54fyHjJ" (str)
+print(total_slots())                      # 4311578947360000 (int)
 ```
 
 ## 特性
@@ -146,25 +148,43 @@ Cryptographic 模式：`FeatureGenerator(structured_seed, cryptographic=True)` /
 ```python
 from handyid import (
     FeatureGenerator, seed_encode, seed_decode, seed_keygen, seed_sign,
-    seed_verify, structure_seed, suggest_corrections,
+    seed_verify, structure_seed, suggest_corrections, generate_plain_seed,
 )
 
-# Optional features are off unless explicitly enabled.
-g = FeatureGenerator("use-a-high-entropy-seed", enhanced=True)
-code = g.encode(1)                    # "JD4H" — checksum + 禁止相邻相同字符
+# 随机 32 字符小写十六进制普通种子，用于 Basic 命名空间/置换随机化。
+# 它不是密钥；Cryptographic 模式仍然要求高熵 Structured Seed。
+plain_seed = generate_plain_seed()   # 32 个小写十六进制字符 (str)，不是密钥
+plain_code = FeatureGenerator(plain_seed).encode(1)  # 该 Basic 命名空间下的编码 (str)
+
+# 基础短 ID（所有可选功能关闭）：4 个字符。
+basic = FeatureGenerator("42").encode(1)                     # "y4PR" (str)
+
+# 仅校验和：默认范围 4–12 意味着 3 个数据字符 + 1 个校验和字符。
+checksum = FeatureGenerator("42", checksum=True).encode(1)   # "43Ra" (str)
+
+# 校验和与基础 4 字符数据部分对齐：4 个数据字符 + 1 个校验和。
+aligned = FeatureGenerator("42", checksum=True, min_length=5, max_length=13).encode(1)  # "y4PRf" (str)
+
+# Enhanced：校验和 + 禁止相邻相同字符。
+enhanced = FeatureGenerator("42", enhanced=True).encode(1)   # "r4JF" (str)
+
+# 可选功能默认关闭，除非显式启用。
+seed = "use-a-high-entropy-seed"
+g = FeatureGenerator(seed, enhanced=True)
+code = g.encode(1)                    # "JD4H" (str) — 校验和 + 禁止相邻相同字符
 assert g.decode(code) == 1
 assert g.valid(code)
 assert suggest_corrections(code, enhanced=True)["status"] == "VALID"
 
 # Cryptographic 模式（要求高熵 Structured Seed）。
-crypto_seed = structure_seed(
-    "000102030405060708090a0b0c0d0e0f", cryptographic=True,
-)
+master = "000102030405060708090a0b0c0d0e0f"
+crypto_seed = structure_seed(master, cryptographic=True)
 crypto = FeatureGenerator(crypto_seed, cryptographic=True)
-crypto_code = crypto.encode(1)        # "PTPHtneHR3j3"
+crypto_code = crypto.encode(1)        # "PTPHtneHR3j3" (str)
 assert crypto.decode(crypto_code) == 1
 
-seed = structure_seed("0123456789abcdef", enhanced=True)
+seed_material = "0123456789abcdef"
+seed = structure_seed(seed_material, enhanced=True)
 keys = seed_keygen()
 signed = seed_sign(seed, keys["private_key"], "device-key")
 assert seed_decode(signed, seed_encode(signed, 42)) == 42
@@ -175,13 +195,16 @@ assert seed_verify(signed, keys["public_key"])["state"] == "valid"
 
 以下可选功能默认关闭：
 
-- `FeatureGenerator(seed, alphabet=None, min_length=None, max_length=None, *, enhanced=False, cryptographic=False, checksum=False, ...)` 及 `.encode()/.decode()/.validate()/.valid()/.alphabet()/.total_slots()`
+- `FeatureGenerator(seed, alphabet=None, min_length=None, max_length=None, *, enhanced=False, checksum=False, checksum_version=None, readability=False, max_consecutive_same=None, max_occurrences=None, forbidden_patterns=None, check_checksum_boundary=False, cryptographic=False)` 及 `.encode()/.decode()/.validate()/.valid()/.alphabet()/.total_slots()`
 - `capacity_for_options(...)`（返回 Python int；Enhanced 超过 int64 的容量按两个 int64 拼装还原）
 - `encode_with_features`、`decode_with_features`、`validate_code`、`valid_code`、`validate_checksum`
 - `suggest_corrections(...)`：显式返回候选字典（`checksum_validated`、`status`、`candidates`，不自动改输入）
 - Profile：`profile_active_key_id`、`profile_encode`、`profile_decode(path, key_id, format_version, code)`
 - Structured Seed：`structure_seed(random_material, ..., enhanced=True, cryptographic=True)`、`generate_seed`、`migrate_legacy_seed`、`inspect_seed`、`seed_encode`、`seed_decode`、`seed_validate`
 - 可选 Ed25519：`seed_keygen`、`seed_sign`、`seed_verify`、`seed_remove_signature`、`ed25519_key_fingerprint`，明确区分 `unsigned` / `signed_not_verified` / `valid` / `invalid`
+- 类型化错误包括 `ChecksumMismatchError`、`ReadabilityViolationError`、`InvalidStructuredSeedError`、`StructuredSeedHashMismatchError`、`SignatureVerificationFailedError`、`TrustedPublicKeyRequiredError`、`CryptographicSeedRequiredError`、`CryptographicDomainError`、`UnsupportedCryptographicSuiteError`。
+
+独立的普通种子辅助函数：`generate_plain_seed()` 从 16 字节操作系统随机数返回 32 个小写十六进制字符；它用于 Basic 命名空间/置换随机化，不是密钥，也无法启用 Cryptographic 模式（该模式要求高熵 Structured Seed）。生成值是合法的 plain seed，按原样使用：plain seed 不会裁剪首尾空白或转换大小写，且必须包含非空白字符。Python（与 JS 绑定一样）不提供像 Go `ValidatePlainSeed`/`NewPlainChecked` 那样单独的 plain-only 严格校验器；`validate_seed` 检查可用性（非空白普通种子或合法 Structured Seed，畸形 structured 形状为 false），`HandyID`/`FeatureGenerator` 在构造时拒绝不可用的种子。
 
 完整配置与操作说明见 [可选功能文档](https://github.com/FachengG/handyid/blob/main/docs/FEATURES.zh-CN.md)。
 
@@ -250,7 +273,11 @@ assert seed_verify(signed, keys["public_key"])["state"] == "valid"
     </tr>
     <tr>
       <td align="center"><code>validate_seed(seed) -&gt; bool</code></td>
-      <td align="center">种子是否包含非空白字符。</td>
+      <td align="center">种子可用性检查：非空白的普通种子（按原样使用）或合法 Structured Seed 返回 <code>True</code>；空白输入或畸形 structured 形状返回 <code>False</code>。不裁剪、不转换大小写，也不验证 Ed25519 签名。</td>
+    </tr>
+    <tr>
+      <td align="center"><code>generate_plain_seed() -&gt; str</code></td>
+      <td align="center">从 16 字节操作系统随机数生成 32 字符小写十六进制普通（Basic）种子；不是密钥（Cryptographic 模式仍要求 Structured Seed）。</td>
     </tr>
   </tbody>
 </table>
@@ -278,20 +305,20 @@ from handyid import (
     total_slots,
 )
 
-print(BASE_ALPHABET)   # 3457DFHJPRTaefhjnrty
-print(FORMAT_VERSION)  # 1
-print(MIN_LENGTH)      # 4
-print(MAX_LENGTH)      # 12
-print(TOTAL_SLOTS)     # 4311578947360000
-print(total_slots())   # 4311578947360000
+print(BASE_ALPHABET)   # "3457DFHJPRTaefhjnrty" (str)
+print(FORMAT_VERSION)  # 1 (int)
+print(MIN_LENGTH)      # 4 (int)
+print(MAX_LENGTH)      # 12 (int)
+print(TOTAL_SLOTS)     # 4311578947360000 (int)
+print(total_slots())   # 4311578947360000 (int)
 
 g = HandyID("42")
-print(g.alphabet())          # n7RehD3arPTFt54fyHjJ（按种子洗牌的默认字母表）
-print(g.encode(1))           # y4PR
-print(g.encode(42))          # JaD3
-print(g.encode(160000))      # fDjP      （最后一个 4 字符槽位）
-print(g.encode(160001))      # y4hPR     （第一个 5 字符槽位）
-print(g.encode(TOTAL_SLOTS)) # TtaTfDy5eejP（最后一个 12 字符槽位）
+print(g.alphabet())          # "n7RehD3arPTFt54fyHjJ" (str) —— 按种子洗牌的默认字母表
+print(g.encode(1))           # "y4PR" (str)
+print(g.encode(42))          # "JaD3" (str)
+print(g.encode(160000))      # "fDjP" (str)      （最后一个 4 字符槽位）
+print(g.encode(160001))      # "y4hPR" (str)     （第一个 5 字符槽位）
+print(g.encode(TOTAL_SLOTS)) # "TtaTfDy5eejP" (str)（最后一个 12 字符槽位）
 ```
 
 ## 自定义字母表与长度范围
@@ -305,33 +332,37 @@ print(g.encode(TOTAL_SLOTS)) # TtaTfDy5eejP（最后一个 12 字符槽位）
 from handyid import HandyID, total_slots
 
 # 十六进制字母表
-hex_id = HandyID("42", alphabet="0123456789ABCDEF")
-print(hex_id.alphabet())       # 46213DCBA87590EF
-print(hex_id.encode(1))        # 6E3C
-print(hex_id.encode(42))       # 3137
-print(hex_id.decode("3137"))   # 42
-print(hex_id.encode(300239975153664))  # C52F865344E6（最后一个 12 字符槽位）
-print(total_slots("0123456789ABCDEF")) # 300239975153664
+hex_alphabet = "0123456789ABCDEF"
+hex_id = HandyID("42", alphabet=hex_alphabet)
+print(hex_id.alphabet())       # "46213DCBA87590EF" (str)
+print(hex_id.encode(1))        # "6E3C" (str)
+print(hex_id.encode(42))       # "3137" (str)
+print(hex_id.decode("3137"))   # 42 (int)
+print(hex_id.encode(300239975153664))  # "C52F865344E6" (str)（最后一个 12 字符槽位）
+print(total_slots(hex_alphabet)) # 300239975153664 (int)
 
 # 二进制字母表
-binary = HandyID("42", alphabet="01")
-print(binary.alphabet())        # 01
-print(binary.encode(42))        # 11111
-print(binary.encode(8176))      # 010001100001（最后一个 12 字符槽位）
-print(binary.decode("11111"))   # 42
-print(total_slots("01"))        # 8176
+binary_alphabet = "01"
+binary = HandyID("42", alphabet=binary_alphabet)
+print(binary.alphabet())        # "01" (str)
+print(binary.encode(42))        # "11111" (str)
+print(binary.encode(8176))      # "010001100001" (str)（最后一个 12 字符槽位）
+print(binary.decode("11111"))   # 42 (int)
+print(total_slots(binary_alphabet))        # 8176 (int)
 
 # 不含易混淆字形的大写字母表（24 个字符）
-upper = HandyID("42", alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ")
-print(upper.alphabet())         # TPDLJERYSCZVUNKFQWMBAGXH
-print(upper.encode(42))         # NVQZ
-print(upper.decode("NVQZ"))     # 42
-print(total_slots("ABCDEFGHJKLMNPQRSTUVWXYZ"))  # 38108188628914176
+upper_alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+upper = HandyID("42", alphabet=upper_alphabet)
+print(upper.alphabet())         # "TPDLJERYSCZVUNKFQWMBAGXH" (str)
+print(upper.encode(42))         # "NVQZ" (str)
+print(upper.decode("NVQZ"))     # 42 (int)
+print(total_slots(upper_alphabet))  # 38108188628914176 (int)
 
 # 数字字母表（容量按 10 进制计算）
-digits = HandyID("42", alphabet="0123456789")
-print(digits.encode(42))        # 2830
-print(total_slots("0123456789")) # 1111111110000
+digits_alphabet = "0123456789"
+digits = HandyID("42", alphabet=digits_alphabet)
+print(digits.encode(42))        # "2830" (str)
+print(total_slots(digits_alphabet)) # 1111111110000 (int)
 ```
 
 ### 自定义长度范围
@@ -350,66 +381,76 @@ from handyid import (
 )
 
 short = HandyID("42", min_length=2, max_length=4)
-print(short.min_length, short.max_length)  # 2 4
-print(short.encode(1))      # 4R
-print(short.encode(42))     # 54
-print(short.encode(400))    # DP   （最后一个 2 字符槽位）
-print(short.encode(401))    # 43R  （第一个 3 字符槽位）
-print(short.encode(168400)) # fDjP （最后一个 4 字符槽位）
-print(total_slots(min_length=2, max_length=4))  # 168400
-print(short.validate("  4R ", trim=True))        # ValidationResult(code='4R', slot=1)
+print(short.min_length, short.max_length)  # 2 4 (int, int)
+print(short.encode(1))      # "4R" (str)
+print(short.encode(42))     # "54" (str)
+print(short.encode(400))    # "DP" (str)   （最后一个 2 字符槽位）
+print(short.encode(401))    # "43R" (str)  （第一个 3 字符槽位）
+print(short.encode(168400)) # "fDjP" (str) （最后一个 4 字符槽位）
+print(total_slots(min_length=2, max_length=4))  # 168400 (int)
+print(short.validate("  4R ", trim=True))        # ValidationResult(code='4R', slot=1) (ValidationResult)
 try:
     short.encode(168401)
 except ExhaustedError:
-    print("exhausted")      # 输出 exhausted
+    print("exhausted")      # "exhausted" (str)
 
 # 默认范围会拒绝过短的编码，并说明允许的范围
 try:
     HandyID("42").decode("4R")
 except InvalidCodeError as error:
-    print("4..12" in str(error))  # True
+    print("4..12" in str(error))  # True (bool)
 
 # 组合自定义字母表和自定义长度范围
-hex_short = HandyID("42", alphabet="0123456789ABCDEF", min_length=2, max_length=4)
-print(hex_short.encode(1))     # EC
-print(hex_short.encode(42))    # DC
-print(hex_short.encode(256))   # 66   （最后一个 2 字符槽位）
-print(hex_short.encode(257))   # EBC  （第一个 3 字符槽位）
-print(hex_short.encode(69888)) # 86E6 （最后一个 4 字符槽位）
-print(total_slots("0123456789ABCDEF", min_length=2, max_length=4))  # 69888
+hex_alphabet = "0123456789ABCDEF"
+hex_short = HandyID("42", alphabet=hex_alphabet, min_length=2, max_length=4)
+print(hex_short.encode(1))     # "EC" (str)
+print(hex_short.encode(42))    # "DC" (str)
+print(hex_short.encode(256))   # "66" (str)   （最后一个 2 字符槽位）
+print(hex_short.encode(257))   # "EBC" (str)  （第一个 3 字符槽位）
+print(hex_short.encode(69888)) # "86E6" (str) （最后一个 4 字符槽位）
+print(total_slots(hex_alphabet, min_length=2, max_length=4))  # 69888 (int)
 
 # 二进制字母表 + 较短范围
-binary_short = HandyID("42", alphabet="01", min_length=2, max_length=4)
-print(binary_short.encode(1))   # 00
-print(binary_short.encode(4))   # 11
-print(binary_short.encode(28))  # 0101（最后一个槽位）
-print(total_slots("01", 2, 4))  # 28
+binary_alphabet = "01"
+binary_short = HandyID("42", alphabet=binary_alphabet, min_length=2, max_length=4)
+print(binary_short.encode(1))   # "00" (str)
+print(binary_short.encode(4))   # "11" (str)
+print(binary_short.encode(28))  # "0101" (str)（最后一个槽位）
+print(total_slots(binary_alphabet, 2, 4))  # 28 (int)
 
 # 很短的单字符最小长度 + 有界最大长度
-hex_wide = HandyID("42", alphabet="0123456789ABCDEF", min_length=1, max_length=6)
-print(hex_wide.encode(1))       # D
-print(hex_wide.encode(42))      # DB
-print(hex_wide.encode(17895696)) # F864E6（最后一个 6 字符槽位）
-print(total_slots("0123456789ABCDEF", 1, 6))  # 17895696
+hex_wide = HandyID("42", alphabet=hex_alphabet, min_length=1, max_length=6)
+print(hex_wide.encode(1))       # "D" (str)
+print(hex_wide.encode(42))      # "DB" (str)
+print(hex_wide.encode(17895696)) # "F864E6" (str)（最后一个 6 字符槽位）
+print(total_slots(hex_alphabet, 1, 6))  # 17895696 (int)
 
 # 非法配置示例
 try:
     HandyID("42", min_length=5, max_length=3)
 except InvalidLengthError:
-    print("invalid bounds")     # 输出 invalid bounds
+    print("invalid bounds")     # "invalid bounds" (str)
 try:
     HandyID("42", min_length=4, max_length=15)  # 轮运算溢出
 except InvalidLengthError:
-    print("too long")           # 输出 too long
+    print("too long")           # "too long" (str)
 try:
     HandyID("42", alphabet="aab")  # 重复字符
 except InvalidAlphabetError:
-    print("invalid alphabet")   # 输出 invalid alphabet
+    print("invalid alphabet")   # "invalid alphabet" (str)
 ```
 
-种子、字母表和长度范围属于部署格式的一部分；请与存储的标识符一起持久化。
-**错误的种子不会被检测出来**——另一个种子的合法编码会解码为不同的槽位，而不会抛出
-异常——因此请按组件上下文路由编码，并保持种子稳定。
+种子、字母表和长度范围属于部署格式的一部分；请与存储的标识符一起持久化。Seed 映射是
+命名空间绑定，不是经过认证的绑定：另一个 Seed 的合法编码在当前 Seed 下会解码为另一个
+槽位而不会抛出异常，格式或 checksum 校验不能证明 Seed 来源。请按组件上下文路由编码，
+并保持种子稳定。若必须拒绝来自其他组件/Seed 的编码，请使用可选短生产者签名，并为每个
+Seed/组件使用独立的生产者密钥（错误密钥或被篡改的 tag 会以
+`id_signature_verification_failed` 失败）；checksum 与 Seed 无关，多个 Seed 共用同一密钥
+时错误 Seed 的编码仍会验签成功并解码为另一个槽位。此 Python 封装不提供生产者签名 API
+——请使用 Go API（`Options.Signature`、`SignSlot`/`VerifySignedID`）或 CLI
+（`-producer-key`）。4 位 tag 是轻量级在线检查；离线验证需要至少 128 bit tag 熵
+（base 20 下为 30 位），或使用由可信公钥验证的 Ed25519 签名 Structured Seed 来验证 Seed
+来源。参见[根 README](https://github.com/FachengG/handyid/blob/main/README.zh-CN.md#错误-seed-的编码与如何拒绝)。
 
 ## 解码与还原原始槽位
 
@@ -419,18 +460,19 @@ except InvalidAlphabetError:
 ```python
 from handyid import HandyID, decode, validate
 
-code = HandyID("42").encode(42)       # "JaD3"
-print(decode("42", code))             # 42（还原出原始槽位）
+code = HandyID("42").encode(42)       # "JaD3" (str)
+print(decode("42", code))             # 42 (int)（还原出原始槽位）
 
 h = HandyID("42")
-print(h.decode("y4PR"))               # 1
+print(h.decode("y4PR"))               # 1 (int)
 normalized, slot = h.validate("  y4PR\n", trim=True)
-print(normalized, slot)               # y4PR 1
+print(normalized, slot)               # y4PR 1 (str, int)
 
 # 使用自定义字母表 / 长度还原
-hex_id = HandyID("42", alphabet="0123456789ABCDEF", min_length=2, max_length=4)
-print(hex_id.decode("DC"))            # 42
-print(hex_id.validate("  EBC ", trim=True)) # ValidationResult(code='EBC', slot=257)
+hex_alphabet = "0123456789ABCDEF"
+hex_id = HandyID("42", alphabet=hex_alphabet, min_length=2, max_length=4)
+print(hex_id.decode("DC"))            # 42 (int)
+print(hex_id.validate("  EBC ", trim=True)) # ValidationResult(code='EBC', slot=257) (ValidationResult)
 ```
 
 ## 完整 API 示例
@@ -439,11 +481,11 @@ print(hex_id.validate("  EBC ", trim=True)) # ValidationResult(code='EBC', slot=
 
 ```python
 from handyid import (
-    BASE_ALPHABET,        # "3457DFHJPRTaefhjnrty"
-    FORMAT_VERSION,       # 1
-    MIN_LENGTH,           # 4
-    MAX_LENGTH,           # 12
-    TOTAL_SLOTS,          # 4311578947360000
+    BASE_ALPHABET,        # "3457DFHJPRTaefhjnrty" (str)
+    FORMAT_VERSION,       # 1 (int)
+    MIN_LENGTH,           # 4 (int)
+    MAX_LENGTH,           # 12 (int)
+    TOTAL_SLOTS,          # 4311578947360000 (int)
     HandyID,
     ValidationResult,
     LibraryError,
@@ -458,39 +500,44 @@ from handyid import (
     valid,
     normalize,
     validate_seed,
+    generate_plain_seed,
     total_slots,
 )
 
-print(FORMAT_VERSION, MIN_LENGTH, MAX_LENGTH)   # 1 4 12
-print(BASE_ALPHABET, TOTAL_SLOTS)               # 3457DFHJPRTaefhjnrty 4311578947360000
-print(total_slots())                            # 4311578947360000
-print(total_slots("0123456789ABCDEF"))          # 300239975153664
-print(total_slots(min_length=2, max_length=4))  # 168400
-print(total_slots("0123456789ABCDEF", 2, 4))    # 69888
+hex_alphabet = "0123456789ABCDEF"
 
-print(validate_seed("42"), validate_seed("   ")) # True False
-print(normalize(" 57DF\n"))                     # 57DF
+print(FORMAT_VERSION, MIN_LENGTH, MAX_LENGTH)   # 1 4 12 (int, int, int)
+print(BASE_ALPHABET, TOTAL_SLOTS)               # 3457DFHJPRTaefhjnrty 4311578947360000 (str, int)
+print(total_slots())                            # 4311578947360000 (int)
+print(total_slots(hex_alphabet))                # 300239975153664 (int)
+print(total_slots(min_length=2, max_length=4))  # 168400 (int)
+print(total_slots(hex_alphabet, 2, 4))          # 69888 (int)
+
+print(validate_seed("42"), validate_seed("   ")) # True False (bool, bool)
+print(normalize(" 57DF\n"))                     # "57DF" (str)
+plain_seed = generate_plain_seed()              # 32 个小写十六进制字符 (str)，不是密钥
+print(len(plain_seed), plain_seed == plain_seed.lower()) # 32 True (int, bool)
 
 h = HandyID("42")
-print(h.seed)                 # 42
-print(h.configured_alphabet)  # 3457DFHJPRTaefhjnrty
-print(h.min_length, h.max_length)  # 4 12
-print(h.alphabet())           # n7RehD3arPTFt54fyHjJ
-print(h.encode(1))            # y4PR
-print(h.decode("y4PR"))       # 1
-print(h.validate(" y4PR ", trim=True))  # ValidationResult(code='y4PR', slot=1)
-print(h.valid("Hae3"))        # True
-print(h.valid("no", trim=False)) # False
+print(h.seed)                 # "42" (str)
+print(h.configured_alphabet)  # "3457DFHJPRTaefhjnrty" (str)
+print(h.min_length, h.max_length)  # 4 12 (int, int)
+print(h.alphabet())           # "n7RehD3arPTFt54fyHjJ" (str)
+print(h.encode(1))            # "y4PR" (str)
+print(h.decode("y4PR"))       # 1 (int)
+print(h.validate(" y4PR ", trim=True))  # ValidationResult(code='y4PR', slot=1) (ValidationResult)
+print(h.valid("Hae3"))        # True (bool)
+print(h.valid("no", trim=False)) # False (bool)
 
 # 一次性函数
-print(encode("42", 42))                     # JaD3
-print(decode("42", "JaD3"))                 # 42
-print(validate("42", " y4PR ", trim=True))  # ValidationResult(code='y4PR', slot=1)
-print(valid("42", "Hae3"))                  # True
-print(encode("42", 1, alphabet="0123456789ABCDEF", min_length=2, max_length=4))  # EC
-print(decode("42", "EC", alphabet="0123456789ABCDEF", min_length=2, max_length=4)) # 1
-print(validate("42", " 4R ", trim=True, min_length=2, max_length=4)) # ValidationResult(code='4R', slot=1)
-print(valid("42", "4R", min_length=2, max_length=4)) # True
+print(encode("42", 42))                     # "JaD3" (str)
+print(decode("42", "JaD3"))                 # 42 (int)
+print(validate("42", " y4PR ", trim=True))  # ValidationResult(code='y4PR', slot=1) (ValidationResult)
+print(valid("42", "Hae3"))                  # True (bool)
+print(encode("42", 1, alphabet=hex_alphabet, min_length=2, max_length=4))  # "EC" (str)
+print(decode("42", "EC", alphabet=hex_alphabet, min_length=2, max_length=4)) # 1 (int)
+print(validate("42", " 4R ", trim=True, min_length=2, max_length=4)) # ValidationResult(code='4R', slot=1) (ValidationResult)
+print(valid("42", "4R", min_length=2, max_length=4)) # True (bool)
 
 # 每种错误类（都是带 .code 的 HandyIDError 子类）
 for call, error_type in [

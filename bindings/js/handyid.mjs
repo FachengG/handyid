@@ -505,6 +505,27 @@ export async function loadHandyID(options = {}) {
         return unwrap(rawGenerateSeed(a, min, max, settings)).seed;
       },
 
+      /**
+       * Generate a plain seed: 32 lowercase hex characters from 16 random
+       * bytes (Basic namespace randomization, not a cryptographic key).
+       */
+      generatePlainSeed() {
+        const crypto = globalThis.crypto;
+        if (!crypto || typeof crypto.getRandomValues !== "function") {
+          throw new HandyIDError(
+            "runtime_error",
+            "generatePlainSeed requires globalThis.crypto.getRandomValues",
+          );
+        }
+        const bytes = new Uint8Array(16);
+        crypto.getRandomValues(bytes);
+        let seed = "";
+        for (let i = 0; i < bytes.length; i++) {
+          seed += bytes[i].toString(16).padStart(2, "0");
+        }
+        return seed;
+      },
+
       migrateLegacySeed(legacySeed, alphabet, options) {
         assertString(legacySeed, "legacySeed");
         const [a, min, max, settings] = featureArgs(alphabet, options);

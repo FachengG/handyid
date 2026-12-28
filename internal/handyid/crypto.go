@@ -2,6 +2,7 @@ package handyid
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"math/big"
 
@@ -257,7 +258,7 @@ func (g *Generator) cryptoUnrank(rank *big.Int) (string, error) {
 		}
 		remaining.Sub(remaining, count)
 	}
-	return "", ErrExhausted
+	return "", g.encodeExhaustedError()
 }
 
 // cryptoRank maps a legal final ID back to its zero-based rank in [0, N-1],
@@ -266,18 +267,18 @@ func (g *Generator) cryptoUnrank(rank *big.Int) (string, error) {
 func (g *Generator) cryptoRank(code string) (*big.Int, error) {
 	cfg := g.features
 	if len(code) < g.minLength || len(code) > g.maxLength {
-		return nil, errInvalidLengthRange(len(code), g.minLength, g.maxLength)
+		return nil, errInvalidLengthRange(len(code), g.minLength, g.maxLength, g.baseAlphabet)
 	}
 	for i := 0; i < len(code); i++ {
 		if indexOfByte(g.baseAlphabet, code[i]) < 0 {
-			return nil, errInvalidCharacterAt(code[i], i, g.baseAlphabet)
+			return nil, errInvalidCharacterAt(code, code[i], i, g.baseAlphabet, g.minLength, g.maxLength)
 		}
 	}
 	var data string
 	var checksumByte byte
 	if cfg.checksumEnabled {
 		if !cfg.checksum.verify([]byte(code)) {
-			return nil, ErrChecksumMismatch
+			return nil, errChecksumMismatchFor(g.baseAlphabet, g.minLength, g.maxLength, cfg.checksumVersion)
 		}
 		data = code[:len(code)-1]
 		checksumByte = code[len(code)-1]
@@ -286,7 +287,7 @@ func (g *Generator) cryptoRank(code string) (*big.Int, error) {
 	}
 	if cfg.readability != nil {
 		if err := cfg.readability.check([]byte(data), checksumByte); err != nil {
-			return nil, err
+			return nil, newReadabilityCodeError(err, code, g.baseAlphabet, g.minLength, g.maxLength)
 		}
 	}
 	width := len(data)
@@ -297,6 +298,9 @@ func (g *Generator) cryptoRank(code string) (*big.Int, error) {
 	if cfg.readability != nil {
 		local, err := cfg.readability.rank([]byte(data), width, g.alphabet)
 		if err != nil {
+			if errors.Is(err, ErrReadabilityViolation) {
+				return nil, newReadabilityCodeError(err, code, g.baseAlphabet, g.minLength, g.maxLength)
+			}
 			return nil, err
 		}
 		return offset.Add(offset, local), nil
@@ -306,7 +310,7 @@ func (g *Generator) cryptoRank(code string) (*big.Int, error) {
 	for i := 0; i < len(data); i++ {
 		pos := indexOfByte(g.alphabet, data[i])
 		if pos < 0 {
-			return nil, errInvalidCharacterAt(data[i], i, g.alphabet)
+			return nil, errInvalidCharacterAt(code, data[i], i, g.alphabet, g.minLength, g.maxLength)
 		}
 		local.Mul(local, bigBase)
 		local.Add(local, big.NewInt(int64(pos)))
@@ -318,14 +322,21 @@ func (g *Generator) cryptoRank(code string) (*big.Int, error) {
 // slot-1 -> cycle-walked FF1 rank -> Unrank_C -> final ID.
 func (g *Generator) encodeCryptographicSlotBig(slot *big.Int) (string, error) {
 	if slot == nil || slot.Sign() <= 0 || slot.Cmp(g.featureTotal) > 0 {
-		return "", ErrExhausted
+		return "", g.encodeExhaustedError()
 	}
 	rank := new(big.Int).Sub(slot, big.NewInt(1))
 	permuted, err := g.cycleWalk(rank, false)
 	if err != nil {
 		return "", err
 	}
-	return g.cryptoUnrank(permuted)
+	code, err := g.cryptoUnrank(permuted)
+	if err != nil {
+		if errors.Is(err, ErrExhausted) {
+			return "", g.encodeExhaustedError()
+		}
+		return "", err
+	}
+	return code, nil
 }
 
 // decodeCryptographicSlotBig implements the Cryptographic mode decode path:
@@ -336,7 +347,7 @@ func (g *Generator) decodeCryptographicSlotBig(code string) (*big.Int, error) {
 		return nil, err
 	}
 	if rank.Sign() < 0 || rank.Cmp(g.featureTotal) >= 0 {
-		return nil, ErrExhausted
+		return nil, newExhaustedCodeError(ErrExhausted, g.baseAlphabet, g.minLength, g.maxLength)
 	}
 	original, err := g.cycleWalk(rank, true)
 	if err != nil {
@@ -344,7 +355,7 @@ func (g *Generator) decodeCryptographicSlotBig(code string) (*big.Int, error) {
 	}
 	slot := original.Add(original, big.NewInt(1))
 	if slot.Sign() <= 0 || slot.Cmp(g.featureTotal) > 0 {
-		return nil, ErrExhausted
+		return nil, newExhaustedCodeError(ErrExhausted, g.baseAlphabet, g.minLength, g.maxLength)
 	}
 	return slot, nil
 }

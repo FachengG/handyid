@@ -32,6 +32,7 @@ from handyid import (  # noqa: E402
     valid,
     validate,
     validate_seed,
+    generate_plain_seed,
     FeatureGenerator,
     ChecksumMismatchError,
     capacity_for_options,
@@ -58,6 +59,15 @@ def main() -> None:
     assert MAX_LENGTH == 12
     assert BASE_ALPHABET == "3457DFHJPRTaefhjnrty"
     assert TOTAL_SLOTS == 4311578947360000
+
+    # generate_plain_seed returns fresh 32-char lowercase hex Basic seeds.
+    plain_a = generate_plain_seed()
+    plain_b = generate_plain_seed()
+    assert len(plain_a) == 32 and plain_a == plain_a.lower()
+    assert all(ch in "0123456789abcdef" for ch in plain_a)
+    assert plain_a != plain_b
+    assert validate_seed(plain_a) is True
+    assert HandyID(plain_a).decode(HandyID(plain_a).encode(1)) == 1
 
     vectors = json.loads((ROOT / "testdata" / "format_v1_vectors.json").read_text())
     assert vectors["format_version"] == FORMAT_VERSION

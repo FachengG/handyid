@@ -365,7 +365,8 @@ func TestDecodeSlotRejectsInvalidCodes(t *testing.T) {
 
 	// Shuffled alphabets are permutations of the same 22 characters, so a
 	// code from another seed passes syntax checks and simply maps to a
-	// different slot under this generator.
+	// different slot under this generator (optional producer signature with
+	// distinct per-component keys can reject cross-seed codes when required).
 	other := New("package-test-seed-b")
 	otherCode := mustEncode(t, other, 42)
 	if !generator.ValidCode(otherCode) || !ValidCode(otherCode) {
@@ -403,6 +404,7 @@ func TestDecodeSlotRejectsInvalidCodes(t *testing.T) {
 // not an error-detecting checksum: replacing interface{} character with another
 // character from the seed alphabet still decodes, but to a different slot.
 // Replacing it with a character outside the seed alphabet is rejected.
+// Optional producer signatures can reject tampered/cross-seed codes when needed.
 func TestTamperingMapsToDifferentSlot(t *testing.T) {
 	generator := New("package-test-seed-a")
 	original := mustEncode(t, generator, 42)
@@ -957,7 +959,8 @@ func TestValidator(t *testing.T) {
 	}
 
 	// A different seed's validator accepts the same syntax but reverses a
-	// cross-seed code to a different slot rather than rejecting it.
+	// cross-seed code to a different slot rather than rejecting it (optional
+	// producer signature with distinct per-component keys can reject it).
 	otherValidator, err := NewValidator("package-test-seed-b")
 	if err != nil {
 		t.Fatal(err)

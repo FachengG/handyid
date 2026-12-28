@@ -1,6 +1,6 @@
 {
   "name": "handyid",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "description": "Deterministic, reversible, handwriting-friendly short IDs with optional checksum, readability, Structured Seeds, Ed25519 signatures (JavaScript/TypeScript over WebAssembly).",
   "type": "module",
   "main": "./handyid.mjs",
@@ -11,11 +11,18 @@
       "types": "./handyid.d.ts",
       "import": "./handyid.mjs",
       "default": "./handyid.mjs"
+    },
+    "./validate": {
+      "types": "./handyid-validate.d.ts",
+      "import": "./handyid-validate.mjs",
+      "default": "./handyid-validate.mjs"
     }
   },
   "files": [
     "handyid.mjs",
     "handyid.d.ts",
+    "handyid-validate.mjs",
+    "handyid-validate.d.ts",
     "README.md",
     "README.zh-CN.md"
   ],

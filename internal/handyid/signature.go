@@ -314,10 +314,16 @@ func validateEd25519PrivateKey(privateKey ed25519.PrivateKey) error {
 }
 
 // SignEd25519 returns a copy of this Structured Seed with an appended Ed25519
-// signature block signed by privateKey. keyID is optional metadata bound into
-// the signing input (use Ed25519KeyFingerprint as a lookup aid if desired).
+// signature block signed by privateKey. keyID is metadata bound into the
+// signing input (use Ed25519KeyFingerprint as a lookup aid if desired).
 // Signing never changes the Master Seed, configuration, SHA-256 digest, or
 // generated IDs. If the seed already has a signature it is replaced.
+//
+// An empty keyID is accepted for backward compatibility with the v1 signature
+// block format, but a non-empty Key ID is recommended for lookup/diagnostics;
+// see [StructuredSeed.SignEd25519WithKeyPair] for automatic fingerprint
+// derivation, and note that [GenerateSignedStructuredSeedWithKey] rejects an
+// empty keyID.
 func (s *StructuredSeed) SignEd25519(privateKey ed25519.PrivateKey, keyID string) (*StructuredSeed, error) {
 	if err := s.Verify(); err != nil {
 		return nil, err

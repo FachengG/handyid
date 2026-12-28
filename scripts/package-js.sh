@@ -3,13 +3,13 @@
 # Requires dist/wasm/handyid-js.wasm and dist/wasm/wasm_exec.js (run build-dist.sh first).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-1.0.8}"
+VERSION="${VERSION:-1.0.9}"
 VERSION="${VERSION#v}"
 STAGE="dist/npm/package"
 rm -rf "$STAGE"
 rm -f dist/npm/*.tgz
 mkdir -p "$STAGE"
-cp bindings/js/handyid.mjs bindings/js/handyid.d.ts bindings/js/README.md bindings/js/README.zh-CN.md "$STAGE/"
+cp bindings/js/handyid.mjs bindings/js/handyid.d.ts bindings/js/handyid-validate.mjs bindings/js/handyid-validate.d.ts bindings/js/README.md bindings/js/README.zh-CN.md "$STAGE/"
 cp dist/wasm/handyid-js.wasm dist/wasm/wasm_exec.js "$STAGE/"
 cat > "$STAGE/package.json" <<JSON
 {
@@ -33,11 +33,18 @@ cat > "$STAGE/package.json" <<JSON
       "types": "./handyid.d.ts",
       "import": "./handyid.mjs",
       "default": "./handyid.mjs"
+    },
+    "./validate": {
+      "types": "./handyid-validate.d.ts",
+      "import": "./handyid-validate.mjs",
+      "default": "./handyid-validate.mjs"
     }
   },
   "files": [
     "handyid.mjs",
     "handyid.d.ts",
+    "handyid-validate.mjs",
+    "handyid-validate.d.ts",
     "handyid-js.wasm",
     "wasm_exec.js",
     "README.md",

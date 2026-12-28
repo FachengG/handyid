@@ -615,6 +615,7 @@ func TestCryptoCustomAlphabetAndReadability(t *testing.T) {
 	if _, err := generator.DecodeSlot(string(mutated)); !errors.Is(err, ErrReadabilityViolation) && !errors.Is(err, ErrInvalidCode) {
 		// A mutated character may still satisfy readability, so it may decode
 		// to a valid different slot; it must never decode to the original slot.
+		// Optional producer signatures can reject tampered codes when required.
 		if slot, derr := generator.DecodeSlot(string(mutated)); derr == nil && slot == 1 {
 			t.Fatalf("mutated code %q decoded back to slot 1", mutated)
 		}

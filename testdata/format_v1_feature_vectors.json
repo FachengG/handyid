@@ -1,0 +1,268 @@
+{
+  "alphabet": "3457DFHJPRTaefhjnrty",
+  "checksum_version": 1,
+  "enhanced_profile": {
+    "max_length": 16,
+    "min_length": 4,
+    "total_slots": "16024522975128986079",
+    "width_capacities": {
+      "12": "116490256415280",
+      "4": "6840",
+      "5": "130321"
+    }
+  },
+  "enhanced_vectors": [
+    {
+      "name": "seed 42",
+      "seed": "42",
+      "slots": [
+        {
+          "slot": "1",
+          "code": "r4JF"
+        },
+        {
+          "slot": "2",
+          "code": "RjhD"
+        },
+        {
+          "slot": "42",
+          "code": "Py3r"
+        },
+        {
+          "slot": "6840",
+          "code": "4TtD"
+        },
+        {
+          "slot": "6841",
+          "code": "hyFyD"
+        },
+        {
+          "slot": "137161",
+          "code": "F5H5y"
+        },
+        {
+          "slot": "137162",
+          "code": "7hRreD"
+        },
+        {
+          "slot": "4311578947360000",
+          "code": "eh4RJjfnT74nHf"
+        },
+        {
+          "slot": "16024522975128986079",
+          "code": "Dj5F7nJ37aRha4Ff"
+        }
+      ]
+    },
+    {
+      "name": "example seed A",
+      "seed": "handyid-example-a",
+      "slots": [
+        {
+          "slot": "1",
+          "code": "yn4F"
+        },
+        {
+          "slot": "2",
+          "code": "37nH"
+        },
+        {
+          "slot": "42",
+          "code": "H3fh"
+        },
+        {
+          "slot": "6840",
+          "code": "eyrJ"
+        },
+        {
+          "slot": "6841",
+          "code": "7rTD7"
+        },
+        {
+          "slot": "137161",
+          "code": "RneDh"
+        },
+        {
+          "slot": "137162",
+          "code": "tjRaFf"
+        },
+        {
+          "slot": "4311578947360000",
+          "code": "tDney3yJeTj3Jr"
+        },
+        {
+          "slot": "16024522975128986079",
+          "code": "3yJRFJDH45hnRnre"
+        }
+      ]
+    },
+    {
+      "name": "ai18n default seed",
+      "seed": "ai18n",
+      "slots": [
+        {
+          "slot": "1",
+          "code": "erFf"
+        },
+        {
+          "slot": "2",
+          "code": "PJTR"
+        },
+        {
+          "slot": "42",
+          "code": "eRPt"
+        },
+        {
+          "slot": "6840",
+          "code": "T7aH"
+        },
+        {
+          "slot": "6841",
+          "code": "hfHhy"
+        },
+        {
+          "slot": "137161",
+          "code": "yJFn7"
+        },
+        {
+          "slot": "137162",
+          "code": "743jy7"
+        },
+        {
+          "slot": "4311578947360000",
+          "code": "4DF7haPaHjTfJ5"
+        },
+        {
+          "slot": "16024522975128986079",
+          "code": "tfTPTjaftntRthD3"
+        }
+      ]
+    }
+  ],
+  "format_version": 1,
+  "note": "Frozen format v1 feature vectors for Basic/checksum/Enhanced validation and Enhanced sequential width segments.",
+  "validation_cases": [
+    {
+      "name": "basic short id",
+      "code": "y4PR",
+      "options": {},
+      "valid": true
+    },
+    {
+      "name": "basic single char error",
+      "code": "579d",
+      "options": {},
+      "valid": false,
+      "kind": "character"
+    },
+    {
+      "name": "basic too short",
+      "code": "y4P",
+      "options": {},
+      "valid": false,
+      "kind": "length"
+    },
+    {
+      "name": "basic case error",
+      "code": "Y4PR",
+      "options": {},
+      "valid": false,
+      "kind": "character"
+    },
+    {
+      "name": "checksum default valid",
+      "code": "43Ra",
+      "options": {
+        "checksum": true
+      },
+      "valid": true
+    },
+    {
+      "name": "checksum aligned valid",
+      "code": "y4PRf",
+      "options": {
+        "checksum": true,
+        "maxLength": 13,
+        "minLength": 5
+      },
+      "valid": true
+    },
+    {
+      "name": "checksum wrong symbol",
+      "code": "43Re",
+      "options": {
+        "checksum": true
+      },
+      "valid": false,
+      "kind": "checksum"
+    },
+    {
+      "name": "enhanced valid slot 1",
+      "code": "r4JF",
+      "options": {
+        "enhanced": true
+      },
+      "valid": true
+    },
+    {
+      "name": "enhanced valid slot 42",
+      "code": "Py3r",
+      "options": {
+        "enhanced": true
+      },
+      "valid": true
+    },
+    {
+      "name": "enhanced valid aligned checksum",
+      "code": "y4PRf",
+      "options": {
+        "enhanced": true
+      },
+      "valid": true
+    },
+    {
+      "name": "enhanced adjacent duplicate",
+      "code": "3337",
+      "options": {
+        "enhanced": true
+      },
+      "valid": false,
+      "kind": "readability"
+    },
+    {
+      "name": "enhanced too short",
+      "code": "r4J",
+      "options": {
+        "enhanced": true
+      },
+      "valid": false,
+      "kind": "length"
+    },
+    {
+      "name": "enhanced bad character",
+      "code": "r4J9",
+      "options": {
+        "enhanced": true
+      },
+      "valid": false,
+      "kind": "character"
+    },
+    {
+      "name": "enhanced wrong checksum",
+      "code": "r4Ja",
+      "options": {
+        "enhanced": true
+      },
+      "valid": false,
+      "kind": "checksum"
+    },
+    {
+      "name": "enhanced long valid",
+      "code": "JD4H",
+      "options": {
+        "enhanced": true
+      },
+      "valid": true
+    }
+  ]
+}

@@ -232,6 +232,8 @@ export interface HandyID {
   // Structured Seeds
   structureSeed(randomMaterial: string, alphabet?: string, options?: FeatureOptions): string;
   generateSeed(alphabet?: string, options?: FeatureOptions): string;
+  /** Generate a plain seed: 32 lowercase hex characters from 16 random bytes. */
+  generatePlainSeed(): string;
   migrateLegacySeed(legacySeed: string, alphabet?: string, options?: FeatureOptions): string;
   inspectSeed(value: string): SeedInspectResult;
   seedEncode(seed: string, slot: bigint | number | string): string;

@@ -54,12 +54,16 @@ Identifiers frequently pass through human hands: labels, delivery tickets, equip
 - **Manual entry:** call `validate` with `trim = true`; catch `HandyIDException` and
   display its message (which includes the allowed alphabet) to the operator.
 - **Stable component seeds:** use distinct seeds for devices, orders, plots, and
-  inspections; a wrong-seed code decodes to another slot without error.
+  inspections. Seed mapping is namespace-based, not an authenticated binding: a code from
+  another seed decodes to another slot. To reject cross-seed codes, use the optional short
+  producer signature via the Go API or CLI with a distinct key per seed/component (this
+  Java wrapper has no producer-signature API; see
+  [root README](https://github.com/FachengG/handyid/blob/main/README.md#wrong-seed-codes-and-how-to-reject-them)).
 - **Cross-language consistency:** the same seed and format work in Go, Python,
   JavaScript/TypeScript, C#, C++, C, CLI, and WASI, verified by shared golden vectors.
 
 ```java
-// Create: slot 1 with seed "42" -> "y4PR" (print on the label).
+// Create: slot 1 with seed "42" -> "y4PR" (String), print on the label.
 String code = HandyID.encode("42", 1);
 
 // Manual entry later: trim, validate, and show allowed characters on errors.
@@ -102,16 +106,16 @@ import handyid.HandyID;
 
 public class Main {
     public static void main(String[] args) {
-        String code = HandyID.encode("42", 1);      // "y4PR"
-        long slot = HandyID.decode("42", code);     // 1
-        String alphabet = HandyID.alphabet("42");   // n7RehD3arPTFt54fyHjJ
+        String code = HandyID.encode("42", 1);      // "y4PR" (String)
+        long slot = HandyID.decode("42", code);     // 1 (long)
+        String alphabet = HandyID.alphabet("42");   // "n7RehD3arPTFt54fyHjJ" (String)
 
         HandyID.ValidationResult checked =
-            HandyID.validate("42", "  y4PR\n", true); // ("y4PR", 1)
-        System.out.println(code + " " + slot + " " + checked.code() + " " + checked.slot());
+            HandyID.validate("42", "  y4PR\n", true); // ("y4PR", 1) (HandyID.ValidationResult)
+        System.out.println(code + " " + slot + " " + checked.code() + " " + checked.slot()); // "y4PR 1 y4PR 1" (String)
 
-        System.out.println(HandyID.valid("42", "Hae3"));   // true
-        System.out.println(HandyID.normalize(" 57DF\n")); // "57DF"
+        System.out.println(HandyID.valid("42", "Hae3"));   // true (boolean)
+        System.out.println(HandyID.normalize(" 57DF\n")); // "57DF" (String)
     }
 }
 ```
@@ -133,14 +137,29 @@ public class Main {
 
 Enhanced mode: `HandyID.encodeWithFeatures(seed, slot, null, 0, 0, HandyID.ENHANCED_SETTINGS)`.
 
-Cryptographic mode: `HandyID.structureSeed(masterHex, null, 0, 0, HandyID.CRYPTOGRAPHIC_SETTINGS)`, then `HandyID.seedEncode(structuredSeed, slot)` / `seedDecode`; requires a high-entropy Structured Seed. Example: `HandyID.seedEncode(HandyID.structureSeed("000102030405060708090a0b0c0d0e0f", null, 0, 0, HandyID.CRYPTOGRAPHIC_SETTINGS), 1)` returns `"PTPHtneHR3j3"`. With a high-entropy Structured Seed and a sufficiently large domain, Cryptographic mode IDs can be used as opaque token-style identifiers when the application also implements authorization, expiry/revocation, and key rotation.
+Cryptographic mode: `HandyID.structureSeed(master, null, 0, 0, HandyID.CRYPTOGRAPHIC_SETTINGS)`, then `HandyID.seedEncode(structuredSeed, slot)` / `seedDecode`; requires a high-entropy Structured Seed. Example: with `String master = "000102030405060708090a0b0c0d0e0f";` and `String structured = HandyID.structureSeed(master, null, 0, 0, HandyID.CRYPTOGRAPHIC_SETTINGS);`, `HandyID.seedEncode(structured, 1)` returns `"PTPHtneHR3j3"` (String). With a high-entropy Structured Seed and a sufficiently large domain, Cryptographic mode IDs can be used as opaque token-style identifiers when the application also implements authorization, expiry/revocation, and key rotation.
 
 ### Feature examples
 
 ```java
+// Basic short ID (all optional features off): 4 characters.
+String basic = HandyID.encode("42", 1);                                   // "y4PR" (String)
+
+// Checksum only: default bounds 4–12 mean 3 data chars + 1 checksum char.
+String checksum = HandyID.encodeWithFeatures("42", 1, null, 0, 0,
+        HandyID.CHECKSUM_SETTINGS);                                       // "43Ra" (String)
+
+// Checksum aligned with the basic 4-character data part.
+String aligned = HandyID.encodeWithFeatures("42", 1, null, 5, 13,
+        HandyID.CHECKSUM_SETTINGS);                                       // "y4PRf" (String)
+
+// Enhanced: checksum + no adjacent identical characters.
+String enhanced = HandyID.encodeWithFeatures("42", 1, null, 0, 0,
+        HandyID.ENHANCED_SETTINGS);                                       // "r4JF" (String)
+
 String seed = "use-a-high-entropy-seed";
-String code = HandyID.encodeWithFeatures(seed, 1, null, 0, 0, HandyID.ENHANCED_SETTINGS);
-long slot = HandyID.decodeWithFeatures(seed, code, null, 0, 0, HandyID.ENHANCED_SETTINGS);
+String code = HandyID.encodeWithFeatures(seed, 1, null, 0, 0, HandyID.ENHANCED_SETTINGS); // "JD4H" (String)
+long slot = HandyID.decodeWithFeatures(seed, code, null, 0, 0, HandyID.ENHANCED_SETTINGS); // 1 (long)
 if (slot != 1 || !HandyID.validCodeWithFeatures(code, null, 0, 0, HandyID.ENHANCED_SETTINGS)) {
     throw new IllegalStateException("round-trip failed");
 }
@@ -148,7 +167,8 @@ if (!HandyID.suggestCorrectionsJSON(code, null, 0, 0, HandyID.ENHANCED_SETTINGS,
         .contains("\"VALID\"")) {
     throw new IllegalStateException("expected valid code");
 }
-String structured = HandyID.structureSeed("0123456789abcdef", null, 0, 0,
+String material = "0123456789abcdef";
+String structured = HandyID.structureSeed(material, null, 0, 0,
         HandyID.ENHANCED_SETTINGS);
 HandyID.Ed25519KeyPair keys = HandyID.keygen();
 String signed = HandyID.seedSign(structured, keys.privateKey(), "device-key");
@@ -224,57 +244,69 @@ Invalid-code messages include the configured alphabet and length range.
 import handyid.HandyID;
 
 // Default alphabet (seed 42)
-HandyID.alphabet("42");                    // n7RehD3arPTFt54fyHjJ
-HandyID.encode("42", 1);                   // y4PR
-HandyID.encode("42", 42);                  // JaD3
-HandyID.encode("42", 160000);              // fDjP
-HandyID.encode("42", 160001);              // y4hPR
-HandyID.encode("42", 4311578947360000L);   // TtaTfDy5eejP
+HandyID.alphabet("42");                    // "n7RehD3arPTFt54fyHjJ" (String)
+HandyID.encode("42", 1);                   // "y4PR" (String)
+HandyID.encode("42", 42);                  // "JaD3" (String)
+HandyID.encode("42", 160000);              // "fDjP" (String)
+HandyID.encode("42", 160001);              // "y4hPR" (String)
+HandyID.encode("42", 4311578947360000L);   // "TtaTfDy5eejP" (String)
 
 // Hexadecimal alphabet
-HandyID.alphabet("42", "0123456789ABCDEF");                    // 46213DCBA87590EF
-HandyID.encode("42", 1, "0123456789ABCDEF");                   // 6E3C
-HandyID.encode("42", 42, "0123456789ABCDEF");                  // 3137
-HandyID.decode("42", "3137", "0123456789ABCDEF");              // 42
-HandyID.encode("42", 300239975153664L, "0123456789ABCDEF");    // C52F865344E6
-HandyID.totalSlots("0123456789ABCDEF");                        // 300239975153664
+String hexAlphabet = "0123456789ABCDEF";
+HandyID.alphabet("42", hexAlphabet);                    // "46213DCBA87590EF" (String)
+HandyID.encode("42", 1, hexAlphabet);                   // "6E3C" (String)
+HandyID.encode("42", 42, hexAlphabet);                  // "3137" (String)
+HandyID.decode("42", "3137", hexAlphabet);              // 42 (long)
+HandyID.encode("42", 300239975153664L, hexAlphabet);    // "C52F865344E6" (String)
+HandyID.totalSlots(hexAlphabet);                        // 300239975153664 (long)
 
 // Binary alphabet
-HandyID.encode("42", 42, "01");            // 11111
-HandyID.encode("42", 8176, "01");          // 010001100001
-HandyID.totalSlots("01");                  // 8176
+String binaryAlphabet = "01";
+HandyID.encode("42", 42, binaryAlphabet);            // "11111" (String)
+HandyID.encode("42", 8176, binaryAlphabet);          // "010001100001" (String)
+HandyID.totalSlots(binaryAlphabet);                  // 8176 (long)
 
 // Length bounds with default alphabet
-HandyID.encode("42", 1, null, 2, 4);       // 4R
-HandyID.encode("42", 42, null, 2, 4);      // 54
-HandyID.encode("42", 400, null, 2, 4);     // DP
-HandyID.encode("42", 401, null, 2, 4);     // 43R
-HandyID.encode("42", 168400, null, 2, 4);  // fDjP
-HandyID.totalSlots(null, 2, 4);            // 168400
-HandyID.validate("42", "  4R ", true, null, 2, 4); // ValidationResult[code=4R, slot=1]
+HandyID.encode("42", 1, null, 2, 4);       // "4R" (String)
+HandyID.encode("42", 42, null, 2, 4);      // "54" (String)
+HandyID.encode("42", 400, null, 2, 4);     // "DP" (String)
+HandyID.encode("42", 401, null, 2, 4);     // "43R" (String)
+HandyID.encode("42", 168400, null, 2, 4);  // "fDjP" (String)
+HandyID.totalSlots(null, 2, 4);            // 168400 (long)
+HandyID.validate("42", "  4R ", true, null, 2, 4); // ValidationResult[code=4R, slot=1] (HandyID.ValidationResult)
 
 // Custom alphabet + custom lengths
-HandyID.encode("42", 42, "0123456789ABCDEF", 2, 4); // DC
-HandyID.encode("42", 257, "0123456789ABCDEF", 2, 4); // EBC
-HandyID.encode("42", 69888, "0123456789ABCDEF", 2, 4); // 86E6
-HandyID.totalSlots("0123456789ABCDEF", 2, 4);       // 69888
+HandyID.encode("42", 42, hexAlphabet, 2, 4); // "DC" (String)
+HandyID.encode("42", 257, hexAlphabet, 2, 4); // "EBC" (String)
+HandyID.encode("42", 69888, hexAlphabet, 2, 4); // "86E6" (String)
+HandyID.totalSlots(hexAlphabet, 2, 4);       // 69888 (long)
 
 // Errors
 try {
-    HandyID.encode("42", 1, "aab");        // invalid_alphabet
+    HandyID.encode("42", 1, "aab");        // throws HandyIDException; errorCode() == "invalid_alphabet" (String)
 } catch (HandyID.HandyIDException e) {
-    System.out.println(e.errorCode());     // invalid_alphabet
+    System.out.println(e.errorCode());     // "invalid_alphabet" (String)
 }
 try {
-    HandyID.encode("42", 1, null, 5, 3);   // invalid_length
+    HandyID.encode("42", 1, null, 5, 3);   // throws HandyIDException; errorCode() == "invalid_length" (String)
 } catch (HandyID.HandyIDException e) {
-    System.out.println(e.errorCode());     // invalid_length
+    System.out.println(e.errorCode());     // "invalid_length" (String)
 }
 ```
 
-A wrong seed is not detected: a well-formed code from another seed decodes to a different
-slot. Route codes by component context and persist seed + alphabet + length bounds with
-stored IDs.
+Seed mapping is namespace-based, not an authenticated binding: a well-formed code from
+another seed decodes to a different slot under the current seed, and format/checksum
+validation does not establish seed provenance. Route codes by component context and persist
+seed + alphabet + length bounds with stored IDs. If you must reject codes from another
+component/seed, use the optional short producer signature with a distinct producer key per
+seed/component (wrong-key or tampered tags fail with `id_signature_verification_failed`);
+the checksum is seed-independent, and sharing one key across seeds still verifies a
+wrong-seed code and decodes it to another slot. This Java wrapper does not expose the
+producer-signature API—use the Go API (`Options.Signature`, `SignSlot`/`VerifySignedID`)
+or CLI (`-producer-key`). A 4-character tag is a lightweight online check; offline
+verification needs at least 128 bits of tag entropy (30 characters at base 20) or
+Ed25519-signed Structured Seeds with a trusted public key for seed provenance. See
+[root README](https://github.com/FachengG/handyid/blob/main/README.md#wrong-seed-codes-and-how-to-reject-them).
 
 ## Complete API examples (every exposed Java symbol)
 
@@ -284,58 +316,59 @@ import handyid.HandyID;
 public class Examples {
     public static void main(String[] args) {
         // Constants
-        System.out.println(HandyID.FORMAT_VERSION); // 1
-        System.out.println(HandyID.MIN_LENGTH);     // 4
-        System.out.println(HandyID.MAX_LENGTH);     // 12
-        System.out.println(HandyID.TOTAL_SLOTS);    // 4311578947360000
-        System.out.println(HandyID.BASE_ALPHABET);  // 3457DFHJPRTaefhjnrty
+        String hexAlphabet = "0123456789ABCDEF";
+        System.out.println(HandyID.FORMAT_VERSION); // 1 (int)
+        System.out.println(HandyID.MIN_LENGTH);     // 4 (int)
+        System.out.println(HandyID.MAX_LENGTH);     // 12 (int)
+        System.out.println(HandyID.TOTAL_SLOTS);    // 4311578947360000 (long)
+        System.out.println(HandyID.BASE_ALPHABET);  // "3457DFHJPRTaefhjnrty" (String)
 
         // Helpers
-        System.out.println(HandyID.normalize(" 57DF\n"));     // 57DF
-        System.out.println(HandyID.validateSeed("42"));      // true
-        System.out.println(HandyID.validateSeed("   "));     // false
-        System.out.println(HandyID.validCode("y4PR"));       // true
-        System.out.println(HandyID.validCode("579d"));       // false
+        System.out.println(HandyID.normalize(" 57DF\n"));     // "57DF" (String)
+        System.out.println(HandyID.validateSeed("42"));      // true (boolean)
+        System.out.println(HandyID.validateSeed("   "));     // false (boolean)
+        System.out.println(HandyID.validCode("y4PR"));       // true (boolean)
+        System.out.println(HandyID.validCode("579d"));       // false (boolean)
 
         // Alphabet overloads
-        System.out.println(HandyID.alphabet("42"));                       // n7RehD3arPTFt54fyHjJ
-        System.out.println(HandyID.alphabet("42", "0123456789ABCDEF"));   // 46213DCBA87590EF
-        System.out.println(HandyID.alphabet("42", null, 2, 4));           // n7RehD3arPTFt54fyHjJ
+        System.out.println(HandyID.alphabet("42"));                       // "n7RehD3arPTFt54fyHjJ" (String)
+        System.out.println(HandyID.alphabet("42", hexAlphabet));          // "46213DCBA87590EF" (String)
+        System.out.println(HandyID.alphabet("42", null, 2, 4));           // "n7RehD3arPTFt54fyHjJ" (String)
 
         // Encode / decode recover overloads
-        System.out.println(HandyID.encode("42", 1));                      // y4PR
-        System.out.println(HandyID.encode("42", 42));                     // JaD3
-        System.out.println(HandyID.encode("42", 42, "0123456789ABCDEF")); // 3137
-        System.out.println(HandyID.encode("42", 1, null, 2, 4));          // 4R
-        System.out.println(HandyID.encode("42", 42, "0123456789ABCDEF", 2, 4)); // DC
-        System.out.println(HandyID.decode("42", "y4PR"));                 // 1
-        System.out.println(HandyID.decode("42", "3137", "0123456789ABCDEF")); // 42
-        System.out.println(HandyID.decode("42", "4R", null, 2, 4));       // 1
-        System.out.println(HandyID.decode("42", "DC", "0123456789ABCDEF", 2, 4)); // 42
+        System.out.println(HandyID.encode("42", 1));                      // "y4PR" (String)
+        System.out.println(HandyID.encode("42", 42));                     // "JaD3" (String)
+        System.out.println(HandyID.encode("42", 42, hexAlphabet));        // "3137" (String)
+        System.out.println(HandyID.encode("42", 1, null, 2, 4));          // "4R" (String)
+        System.out.println(HandyID.encode("42", 42, hexAlphabet, 2, 4));  // "DC" (String)
+        System.out.println(HandyID.decode("42", "y4PR"));                 // 1 (long)
+        System.out.println(HandyID.decode("42", "3137", hexAlphabet));    // 42 (long)
+        System.out.println(HandyID.decode("42", "4R", null, 2, 4));       // 1 (long)
+        System.out.println(HandyID.decode("42", "DC", hexAlphabet, 2, 4)); // 42 (long)
 
         // Validate / valid overloads
         HandyID.ValidationResult result = HandyID.validate("42", "  y4PR\n", true);
-        System.out.println(result.code() + " " + result.slot()); // y4PR 1
-        System.out.println(HandyID.validate("42", "y4PR").slot()); // 1
-        System.out.println(HandyID.validate("42", " 4R ", true, null, 2, 4).slot()); // 1
-        System.out.println(HandyID.valid("42", "Hae3"));                    // true
-        System.out.println(HandyID.valid("42", "Hae3", false));             // true
-        System.out.println(HandyID.valid("42", "DC", false, "0123456789ABCDEF", 2, 4)); // true
-        System.out.println(HandyID.valid("42", "579d"));                    // false
+        System.out.println(result.code() + " " + result.slot()); // "y4PR 1" (String)
+        System.out.println(HandyID.validate("42", "y4PR").slot()); // 1 (long)
+        System.out.println(HandyID.validate("42", " 4R ", true, null, 2, 4).slot()); // 1 (long)
+        System.out.println(HandyID.valid("42", "Hae3"));                    // true (boolean)
+        System.out.println(HandyID.valid("42", "Hae3", false));             // true (boolean)
+        System.out.println(HandyID.valid("42", "DC", false, hexAlphabet, 2, 4)); // true (boolean)
+        System.out.println(HandyID.valid("42", "579d"));                    // false (boolean)
 
         // totalSlots overloads
-        System.out.println(HandyID.totalSlots());                            // 4311578947360000
-        System.out.println(HandyID.totalSlots("0123456789ABCDEF"));          // 300239975153664
-        System.out.println(HandyID.totalSlots(null, 2, 4));                  // 168400
-        System.out.println(HandyID.totalSlots("0123456789ABCDEF", 2, 4));    // 69888
+        System.out.println(HandyID.totalSlots());                            // 4311578947360000 (long)
+        System.out.println(HandyID.totalSlots(hexAlphabet));                 // 300239975153664 (long)
+        System.out.println(HandyID.totalSlots(null, 2, 4));                  // 168400 (long)
+        System.out.println(HandyID.totalSlots(hexAlphabet, 2, 4));           // 69888 (long)
 
         // Every error code via HandyIDException.errorCode()
         Runnable[] errors = {
-            () -> HandyID.encode("   ", 1),                    // invalid_seed
-            () -> HandyID.encode("42", 1, "aab"),              // invalid_alphabet
-            () -> HandyID.encode("42", 1, null, 5, 3),         // invalid_length
-            () -> HandyID.encode("42", 0, null, 2, 4),         // exhausted
-            () -> HandyID.decode("42", "579d"),                // invalid_code
+            () -> HandyID.encode("   ", 1),                    // throws HandyIDException; errorCode() == "invalid_seed" (String)
+            () -> HandyID.encode("42", 1, "aab"),              // throws HandyIDException; errorCode() == "invalid_alphabet" (String)
+            () -> HandyID.encode("42", 1, null, 5, 3),         // throws HandyIDException; errorCode() == "invalid_length" (String)
+            () -> HandyID.encode("42", 0, null, 2, 4),         // throws HandyIDException; errorCode() == "exhausted" (String)
+            () -> HandyID.decode("42", "579d"),                // throws HandyIDException; errorCode() == "invalid_code" (String)
         };
         for (Runnable action : errors) {
             try {

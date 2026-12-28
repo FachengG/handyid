@@ -254,9 +254,12 @@ func (g *Generator) appendIDSignature(core string, key []byte, layout SignatureO
 // are computed from the unid data part only. The complete final ID in the
 // configured layout satisfies all configured readability rules; if no valid
 // tag suffix exists for the configured length it returns ErrIDSignatureExhausted.
+// Slots below 1 or above the configured capacity return a *CodeError with Kind
+// CodeErrorKindExhausted wrapping ErrExhausted; encode-path exhausted errors do
+// not match ErrInvalidCode.
 func (g *Generator) SignSlot(slot int64, key []byte) (string, error) {
 	if slot < 1 {
-		return "", ErrExhausted
+		return "", g.encodeExhaustedError()
 	}
 	return g.SignSlotBig(big.NewInt(slot), key)
 }
@@ -325,7 +328,7 @@ func (g *Generator) DecodeSignedSlot(code string, key []byte) (int64, error) {
 		return 0, err
 	}
 	if !result.Slot.IsInt64() {
-		return 0, ErrExhausted
+		return 0, newExhaustedCodeError(ErrExhausted, g.baseAlphabet, g.minLength, g.maxLength)
 	}
 	return result.Slot.Int64(), nil
 }

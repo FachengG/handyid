@@ -28,6 +28,7 @@ import ctypes
 import hashlib
 import json
 import os
+import secrets
 import sys
 from pathlib import Path
 from typing import Any, Final, NamedTuple
@@ -76,6 +77,7 @@ __all__ = [
     "valid",
     "normalize",
     "validate_seed",
+    "generate_plain_seed",
     "capacity_for_options",
     "encode_with_features",
     "decode_with_features",
@@ -850,9 +852,21 @@ BASE_ALPHABET: Final = _base_alphabet()
 
 
 def validate_seed(seed: str) -> bool:
-    """Return True when seed contains at least one non-whitespace character."""
+    """Return True for a valid seed: a non-blank plain seed (used verbatim) or
+    a valid Structured Seed. Malformed Structured Seed shapes return False."""
     seed_bytes = _encode_c_string(seed, "seed")
     return _lib.handyid_validate_seed(seed_bytes) == 1
+
+
+def generate_plain_seed() -> str:
+    """Return a random 32-character lowercase hex plain (Basic) seed.
+
+    The value is 16 bytes from the operating system CSPRNG formatted as hex.
+    It is intended to randomize a Basic-mode namespace/permutation, not as a
+    secret key or for Cryptographic mode (which requires a Structured Seed).
+    """
+
+    return secrets.token_hex(16)
 
 
 def normalize(value: str) -> str:

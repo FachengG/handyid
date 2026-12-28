@@ -46,6 +46,11 @@ var (
 	// (bad field count, bad delimiters, non-canonical configuration, invalid
 	// base64/hex, truncated/trailing data).
 	ErrInvalidStructuredSeed = errors.New("handyid: invalid structured seed")
+	// ErrNotStructuredSeed is returned by ParseStructuredSeed when the input
+	// does not have the Structured Seed shape at all (for example a legacy
+	// plain seed with no fields or with a missing special identifier). Such
+	// errors also match ErrInvalidStructuredSeed via errors.Is.
+	ErrNotStructuredSeed = errors.New("handyid: input is not a structured seed")
 	// ErrUnsupportedSeedVersion is returned when a Structured Seed uses an
 	// unknown structure/configuration version or special identifier.
 	ErrUnsupportedSeedVersion = errors.New("handyid: unsupported structured seed version")
@@ -59,6 +64,33 @@ var (
 	// configuration contains an unknown field that could affect encoding.
 	ErrUnsupportedSeedConfigField = errors.New("handyid: unsupported structured seed configuration field")
 )
+
+// notStructuredSeedError reports that the input does not have the Structured
+// Seed shape. It matches both [ErrNotStructuredSeed] and
+// [ErrInvalidStructuredSeed] via errors.Is without relying on multiple %w verbs
+// (Go 1.18 compatibility).
+type notStructuredSeedError struct {
+	detail string
+}
+
+func newNotStructuredSeedError(detail string) error {
+	return &notStructuredSeedError{detail: detail}
+}
+
+func (e *notStructuredSeedError) Error() string {
+	if e.detail == "" {
+		return ErrNotStructuredSeed.Error()
+	}
+	return ErrNotStructuredSeed.Error() + ": " + e.detail
+}
+
+func (e *notStructuredSeedError) Unwrap() error {
+	return ErrInvalidStructuredSeed
+}
+
+func (e *notStructuredSeedError) Is(target error) bool {
+	return target == ErrNotStructuredSeed
+}
 
 // SeedKind distinguishes legacy caller-supplied seeds from Structured Seeds.
 type SeedKind string
@@ -621,12 +653,22 @@ func MigrateLegacySeed(legacySeed string, options Options) (*StructuredSeed, err
 // falls back to legacy interpretation. Any corruption, hash mismatch, unknown
 // mandatory field, unsupported identifier/algorithm, or configuration error
 // is rejected explicitly.
+//
+// Inputs that do not have the Structured Seed shape (wrong field count, or a
+// missing special identifier) return an error matching both
+// [ErrNotStructuredSeed] and [ErrInvalidStructuredSeed] via errors.Is; its
+// message includes "not a structured seed". Malformed structured inputs that
+// carry the reserved identifier report their specific error sentinel as
+// before.
 func ParseStructuredSeed(value string) (*StructuredSeed, error) {
 	parts := strings.Split(value, ".")
 	if len(parts) != 4 && len(parts) != 5 {
-		return nil, fmt.Errorf("%w: expected 4 or 5 dot-delimited fields, got %d", ErrInvalidStructuredSeed, len(parts))
+		return nil, newNotStructuredSeedError(fmt.Sprintf("expected 4 or 5 dot-delimited fields, got %d", len(parts)))
 	}
 	randomText, identifier, configText, hashText := parts[0], parts[1], parts[2], parts[3]
+	if identifier != StructuredSeedIdentifier && !strings.HasPrefix(identifier, StructuredSeedIdentifierPrefix) {
+		return nil, newNotStructuredSeedError(fmt.Sprintf("missing or invalid special identifier %q", identifier))
+	}
 	var signature *structuredSignature
 	if len(parts) == 5 {
 		parsedSignature, err := parseSignatureBlock(parts[4])
@@ -642,7 +684,7 @@ func ParseStructuredSeed(value string) (*StructuredSeed, error) {
 		if strings.HasPrefix(identifier, StructuredSeedIdentifierPrefix) {
 			return nil, fmt.Errorf("%w: identifier %q", ErrUnsupportedSeedVersion, identifier)
 		}
-		return nil, fmt.Errorf("%w: invalid special identifier %q", ErrInvalidStructuredSeed, identifier)
+		return nil, newNotStructuredSeedError(fmt.Sprintf("missing or invalid special identifier %q", identifier))
 	}
 	if len(randomText) != StructuredSeedRandomBytes*2 {
 		return nil, fmt.Errorf("%w: master seed must be 32 lowercase hex characters", ErrInvalidStructuredSeed)
@@ -819,6 +861,10 @@ func (s *StructuredSeed) Configuration() StructuredSeedConfig {
 	if s.config.Features.Cryptographic != nil {
 		cryptographic := *s.config.Features.Cryptographic
 		config.Features.Cryptographic = &cryptographic
+	}
+	if s.config.Features.Signature != nil {
+		signature := *s.config.Features.Signature
+		config.Features.Signature = &signature
 	}
 	// Never expose preserved legacy seed material through configuration views.
 	config.LegacySeedMaterial = ""

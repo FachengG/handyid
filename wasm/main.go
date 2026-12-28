@@ -70,6 +70,15 @@ func failure(code, message string) map[string]interface{} {
 }
 
 func errorCode(err error) string {
+	// CodeError synthetically matches ErrInvalidCode in addition to its
+	// specific kind sentinel; classify the underlying legacy cause so feature
+	// error codes (checksum, readability, length, character) stay unchanged.
+	var codeErr *handyid.CodeError
+	if errors.As(err, &codeErr) && codeErr != nil {
+		if cause := codeErr.Unwrap(); cause != nil {
+			err = cause
+		}
+	}
 	switch {
 	case errors.Is(err, handyid.ErrInvalidSeed):
 		return "invalid_seed"
